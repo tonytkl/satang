@@ -108,9 +108,11 @@ func (handler *editTransactionLambda) Handle(ctx context.Context, request events
 
 	// Validate category
 	var changedCategory category.Category
-	categoryChanged := *payload.CategoryID != existingTX.CategoryID
+	categoryID := existingTX.CategoryID
+	categoryChanged := payload.CategoryID != nil && *payload.CategoryID != existingTX.CategoryID
 	if categoryChanged {
-		changedCategory, err = handler.categoryService.GetCategory(ctx, ownerID, *payload.CategoryID)
+		categoryID = *payload.CategoryID
+		changedCategory, err = handler.categoryService.GetCategory(ctx, ownerID, categoryID)
 		if err != nil {
 			if errors.Is(err, category.ErrCategoryNotFound) {
 				return utils.JsonResponse(http.StatusNotFound, errorResponse{Message: "No category match given query"})
@@ -121,9 +123,11 @@ func (handler *editTransactionLambda) Handle(ctx context.Context, request events
 
 	// Validate wallet
 	var changedWallet wallet.Wallet
-	walletChanged := *payload.WalletID != existingTX.WalletID
+	walletID := existingTX.WalletID
+	walletChanged := payload.WalletID != nil && *payload.WalletID != existingTX.WalletID
 	if walletChanged {
-		changedWallet, err = handler.walletService.GetWallet(ctx, ownerID, *payload.WalletID)
+		walletID = *payload.WalletID
+		changedWallet, err = handler.walletService.GetWallet(ctx, ownerID, walletID)
 		if err != nil {
 			if errors.Is(err, wallet.ErrWalletNotFound) {
 				return utils.JsonResponse(http.StatusNotFound, errorResponse{Message: "No wallet match given query"})
@@ -154,7 +158,7 @@ func (handler *editTransactionLambda) Handle(ctx context.Context, request events
 		Table: handler.tableName,
 		Key: map[string]any{
 			"PK": utils.GetPartitionKey("USER", ownerID),
-			"SK": utils.GetPartitionKey("WALLET", *payload.WalletID),
+			"SK": utils.GetPartitionKey("WALLET", walletID),
 		},
 		Condition: "attribute_exists(PK)",
 	}
@@ -163,7 +167,7 @@ func (handler *editTransactionLambda) Handle(ctx context.Context, request events
 		Table: handler.tableName,
 		Key: map[string]any{
 			"PK": utils.GetPartitionKey("USER", ownerID),
-			"SK": utils.GetPartitionKey("CATEGORY", *payload.CategoryID),
+			"SK": utils.GetPartitionKey("CATEGORY", categoryID),
 		},
 		Condition: "attribute_exists(PK)",
 	}
@@ -210,17 +214,26 @@ func (handler *editTransactionLambda) Handle(ctx context.Context, request events
 }
 
 func validatePayload(payload editTransactionRequest) error {
-	if payload.Amount == nil {
+	if payload.WalletID == nil &&
+		payload.CategoryID == nil &&
+		payload.Description == nil &&
+		payload.ImageURL == nil &&
+		payload.Type == nil &&
+		payload.Amount == nil &&
+		payload.Date == nil {
+		return errors.New("Update payload is required")
+	}
+	if payload.Amount != nil && *payload.Amount == 0 {
 		return errors.New("Transaction amount cannot be zero")
 	}
-	if payload.Date == nil {
-		return errors.New("Transaction date cannot be removed")
+	if payload.WalletID != nil && strings.TrimSpace(*payload.WalletID) == "" {
+		return errors.New("walletId is required")
 	}
-	if payload.WalletID == nil {
-		return errors.New("Transaction wallet cannot be removed")
+	if payload.CategoryID != nil && strings.TrimSpace(*payload.CategoryID) == "" {
+		return errors.New("categoryId is required")
 	}
-	if payload.CategoryID == nil {
-		return errors.New("Transaction category cannot be removed")
+	if payload.Type != nil && strings.TrimSpace(*payload.Type) == "" {
+		return errors.New("type is required")
 	}
 	return nil
 }

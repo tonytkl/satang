@@ -11,14 +11,14 @@ import (
 )
 
 type Service interface {
-	CreateTransaction(ctx context.Context, walletID string, walletName string, categoryID string, categoryName string, description string, currency string, imageURL string, txType string, amount float64, date time.Time, ownerID string) error
-	// PrepareCreateTransaction validates and builds a transaction and its write op, without persisting.
+	// PrepareCreateTransaction validates and builds a transaction and its create op, without persisting.
 	PrepareCreateTransaction(walletID string, walletName string, categoryID string, categoryName string, description string, currency string, imageURL string, txType string, amount float64, date time.Time, ownerID string) (Transaction, clients.WriteOp, error)
 	GetTransaction(ctx context.Context, transactionID string, ownerID string) (*Transaction, error)
 	ListTransactions(ctx context.Context, ownerID string, fromDate time.Time, toDate time.Time, limit int32, cursor string) ([]Transaction, string, error)
 	ListTransactionsOfCategory(ctx context.Context, ownerID string, fromDate time.Time, toDate time.Time, limit int32, cursor string, categoryID string) ([]Transaction, string, error)
 	ListTransactionsOfWallet(ctx context.Context, ownerID string, fromDate time.Time, toDate time.Time, limit int32, cursor string, wallet string) ([]Transaction, string, error)
-	EditTransaction(ctx context.Context, ownerID string, transactionID string, changedFields map[string]any) error
+	// PrepareEditTransaction validates edit fields and prepares a conditional update for an atomic write.
+	PrepareEditTransaction(ownerID string, transactionID string, changedFields map[string]any) (clients.WriteOp, error)
 	DeleteTransaction(ctx context.Context, ownerID string, transactionID string) error
 }
 
@@ -30,14 +30,6 @@ func NewService(repository Repository) Service {
 	return &transactionService{
 		repository: repository,
 	}
-}
-
-func (service *transactionService) CreateTransaction(ctx context.Context, walletID string, walletName string, categoryID string, categoryName string, description string, currency string, imageURL string, txType string, amount float64, date time.Time, ownerID string) error {
-	transaction, err := buildTransaction(walletID, walletName, categoryID, categoryName, description, currency, imageURL, txType, amount, date, ownerID)
-	if err != nil {
-		return err
-	}
-	return service.repository.CreateTransaction(ctx, transaction)
 }
 
 func (service *transactionService) PrepareCreateTransaction(walletID string, walletName string, categoryID string, categoryName string, description string, currency string, imageURL string, txType string, amount float64, date time.Time, ownerID string) (Transaction, clients.WriteOp, error) {
@@ -180,9 +172,17 @@ func (service *transactionService) ListTransactionsOfWallet(ctx context.Context,
 	return service.repository.ListTransactionsOfSubModel(ctx, "wallet", walletID, ownerID, fromDate, toDate, cursor, limit)
 }
 
-func (service *transactionService) EditTransaction(ctx context.Context, ownerID string, transactionID string, changedFields map[string]any) error {
+func (service *transactionService) PrepareEditTransaction(ownerID string, transactionID string, changedFields map[string]any) (clients.WriteOp, error) {
+	normalizedFields, err := normalizeEditFields(changedFields)
+	if err != nil {
+		return clients.WriteOp{}, err
+	}
+	return service.repository.PrepareEditTransaction(ownerID, transactionID, normalizedFields)
+}
+
+func normalizeEditFields(changedFields map[string]any) (map[string]any, error) {
 	if changedFields == nil {
-		return errors.New("Update payload is required")
+		return nil, errors.New("Update payload is required")
 	}
 
 	normalizedFields := make(map[string]any, len(changedFields))
@@ -191,23 +191,23 @@ func (service *transactionService) EditTransaction(ctx context.Context, ownerID 
 	}
 
 	if _, ok := normalizedFields["OwnerID"]; ok {
-		return errors.New("Owner ID is not updateable")
+		return nil, errors.New("Owner ID is not updateable")
 	}
 
 	if typeValue, ok := normalizedFields["Type"]; ok {
 		strTransactionType, ok := typeValue.(string)
 		if !ok {
-			return errors.New("Type must be a string")
+			return nil, errors.New("Type must be a string")
 		}
 
 		categoryType, err := getTransactionType(strTransactionType)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		normalizedFields["Type"] = categoryType
 	}
 
-	return service.repository.EditTransaction(ctx, ownerID, transactionID, normalizedFields)
+	return normalizedFields, nil
 }
 
 func (service *transactionService) DeleteTransaction(ctx context.Context, ownerID string, transactionID string) error {

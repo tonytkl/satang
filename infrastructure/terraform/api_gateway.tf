@@ -27,6 +27,14 @@ locals {
       lambda_function_name    = module.lambdas["list_transactions"].function_name
       permission_statement_id = "AllowExecutionFromAPIGatewayListTransactions"
     }
+
+    edit_transaction = {
+      method                  = "PATCH"
+      path                    = "/api/v1.0/transactions/{transaction_id}"
+      integration_uri         = module.lambdas["edit_transaction"].invoke_arn
+      lambda_function_name    = module.lambdas["edit_transaction"].function_name
+      permission_statement_id = "AllowExecutionFromAPIGatewayEditTransaction"
+    }
   }
 
   # Wallet routes

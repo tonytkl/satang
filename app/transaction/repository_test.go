@@ -13,7 +13,6 @@ import (
 )
 
 type mockDynamoDB struct {
-	putItemFn                  func(ctx context.Context, table string, item any) error
 	updateItemFn               func(ctx context.Context, table string, key map[string]any, updateExpression string, expressionValues map[string]any, expressionNames map[string]string, conditionExpression string, out any) error
 	getItemFn                  func(ctx context.Context, table string, key map[string]any, out any) error
 	deleteItemFn               func(ctx context.Context, table string, key map[string]any) error
@@ -25,9 +24,6 @@ type mockDynamoDB struct {
 var _ clients.DynamoDBClient = (*mockDynamoDB)(nil)
 
 func (m *mockDynamoDB) PutItem(ctx context.Context, table string, item any) error {
-	if m.putItemFn != nil {
-		return m.putItemFn(ctx, table, item)
-	}
 	return nil
 }
 
@@ -91,44 +87,6 @@ func findPlaceholderByAttribute(t *testing.T, expressionNames map[string]string,
 
 	t.Fatalf("attribute %q not found in expression names %#v", attribute, expressionNames)
 	return ""
-}
-
-func TestTransactionRepositoryCreateSuccess(t *testing.T) {
-	mock := &mockDynamoDB{
-		putItemFn: func(_ context.Context, table string, item any) error {
-			require.Equal(t, "transactions", table)
-
-			tx, ok := item.(*Transaction)
-			require.True(t, ok, "item type = %T, want *Transaction", item)
-
-			assert.Equal(t, "USER#user-1", tx.PK)
-			assert.Equal(t, "TX#tx-1", tx.SK)
-			assert.Equal(t, "USER#user-1", tx.GSI_ByDatePK)
-			assert.Equal(t, "TX#2026-04-15#tx-1", tx.GSI_ByDateSK)
-			assert.Equal(t, "USER#user-1#TX_CATEGORY#cat-1", tx.GSI_ByCategoryPK)
-			assert.Equal(t, "TX#2026-04-15#tx-1", tx.GSI_ByCategorySK)
-			assert.Equal(t, "USER#user-1#TX_WALLET#wallet-1", tx.GSI_ByWalletPK)
-			assert.Equal(t, "TX#2026-04-15#tx-1", tx.GSI_ByWalletSK)
-			assert.False(t, tx.CreatedAt.IsZero())
-			assert.False(t, tx.UpdatedAt.IsZero())
-
-			return nil
-		},
-	}
-
-	repo := NewRepository(mock, "transactions")
-	tx := &Transaction{
-		ID:         "tx-1",
-		OwnerID:    "user-1",
-		WalletID:   "wallet-1",
-		CategoryID: "cat-1",
-		Amount:     100,
-		Currency:   "THB",
-		Date:       time.Date(2026, 4, 15, 10, 0, 0, 0, time.UTC),
-	}
-
-	err := repo.CreateTransaction(context.Background(), tx)
-	require.NoError(t, err)
 }
 
 func TestTransactionRepositoryPrepareCreateTransaction(t *testing.T) {
@@ -262,65 +220,33 @@ func TestTransactionRepositoryListTransactionsOfSubModelErrors(t *testing.T) {
 	require.EqualError(t, err, "from date must not be after to date")
 }
 
-func TestTransactionRepositoryEditTransactionSuccess(t *testing.T) {
-	desc := "new description"
-	updatedDate := time.Date(2026, 4, 20, 12, 0, 0, 0, time.UTC)
-
-	mock := &mockDynamoDB{
-		updateItemFn: func(_ context.Context, table string, key map[string]any, updateExpression string, expressionValues map[string]any, expressionNames map[string]string, conditionExpression string, _ any) error {
-			require.Equal(t, "transactions", table)
-			assert.Equal(t, "USER#user-1", key["PK"])
-			assert.Equal(t, "TX#tx-1", key["SK"])
-
-			wantCond := "attribute_exists(PK) AND attribute_exists(SK) AND ID = :id"
-			require.Equal(t, wantCond, conditionExpression)
-
-			walletNameField := findPlaceholderByAttribute(t, expressionNames, "WalletID")
-			walletValueField := strings.Replace(walletNameField, "#n", ":v", 1)
-			assert.Contains(t, updateExpression, walletNameField+" = "+walletValueField)
-			assert.Equal(t, "wallet-2", expressionValues[walletValueField])
-
-			categoryPKNameField := findPlaceholderByAttribute(t, expressionNames, "GSI_ByCategoryPK")
-			categoryPKValueField := strings.Replace(categoryPKNameField, "#n", ":v", 1)
-			assert.Equal(t, "USER#user-1#TX_CATEGORY#cat-2", expressionValues[categoryPKValueField])
-
-			walletPKNameField := findPlaceholderByAttribute(t, expressionNames, "GSI_ByWalletPK")
-			walletPKValueField := strings.Replace(walletPKNameField, "#n", ":v", 1)
-			assert.Equal(t, "USER#user-1#TX_WALLET#wallet-2", expressionValues[walletPKValueField])
-
-			dateSKNameField := findPlaceholderByAttribute(t, expressionNames, "GSI_ByDateSK")
-			dateSKValueField := strings.Replace(dateSKNameField, "#n", ":v", 1)
-			assert.Equal(t, "TX#2026-04-20#tx-1", expressionValues[dateSKValueField])
-
-			assert.Equal(t, "tx-1", expressionValues[":id"])
-
-			updatedAtNameField := findPlaceholderByAttribute(t, expressionNames, "UpdatedAt")
-			updatedAtValueField := strings.Replace(updatedAtNameField, "#n", ":v", 1)
-			updatedAt, ok := expressionValues[updatedAtValueField].(time.Time)
-			require.True(t, ok)
-			assert.False(t, updatedAt.IsZero())
-
-			return nil
-		},
-	}
-
-	repo := NewRepository(mock, "transactions")
-	err := repo.EditTransaction(context.Background(), "user-1", "tx-1", map[string]any{
-		"WalletID":    "wallet-2",
-		"CategoryID":  "cat-2",
-		"Date":        updatedDate,
-		"Description": &desc,
-	})
-	require.NoError(t, err)
-}
-
-func TestTransactionRepositoryEditTransactionDateTypeError(t *testing.T) {
+func TestTransactionRepositoryPrepareEditTransactionDateTypeError(t *testing.T) {
 	repo := NewRepository(&mockDynamoDB{}, "transactions")
 
-	err := repo.EditTransaction(context.Background(), "user-1", "tx-1", map[string]any{
+	_, err := repo.PrepareEditTransaction("user-1", "tx-1", map[string]any{
 		"Date": "2026-04-20",
 	})
 	require.EqualError(t, err, "Date must be time.Time")
+}
+
+func TestTransactionRepositoryPrepareEditTransaction(t *testing.T) {
+	repo := NewRepository(&mockDynamoDB{}, "transactions")
+	op, err := repo.PrepareEditTransaction("user-1", "tx-1", map[string]any{
+		"WalletID":   "wallet-2",
+		"CategoryID": "cat-2",
+		"Date":       time.Date(2026, 4, 20, 12, 0, 0, 0, time.UTC),
+	})
+	require.NoError(t, err)
+
+	assert.Equal(t, clients.WriteUpdate, op.Kind)
+	assert.Equal(t, "transactions", op.Table)
+	assert.Equal(t, map[string]any{"PK": "USER#user-1", "SK": "TX#tx-1"}, op.Key)
+	assert.Equal(t, "attribute_exists(PK) AND attribute_exists(SK) AND ID = :id", op.Condition)
+	assert.Equal(t, "tx-1", op.Values[":id"])
+	assert.Equal(t, "wallet-2", op.Values[strings.Replace(findPlaceholderByAttribute(t, op.Names, "WalletID"), "#n", ":v", 1)])
+	assert.Equal(t, "USER#user-1#TX_WALLET#wallet-2", op.Values[strings.Replace(findPlaceholderByAttribute(t, op.Names, "GSI_ByWalletPK"), "#n", ":v", 1)])
+	assert.Equal(t, "USER#user-1#TX_CATEGORY#cat-2", op.Values[strings.Replace(findPlaceholderByAttribute(t, op.Names, "GSI_ByCategoryPK"), "#n", ":v", 1)])
+	assert.Equal(t, "TX#2026-04-20#tx-1", op.Values[strings.Replace(findPlaceholderByAttribute(t, op.Names, "GSI_ByDateSK"), "#n", ":v", 1)])
 }
 
 func TestTransactionRepositoryDeleteSuccess(t *testing.T) {
@@ -338,10 +264,10 @@ func TestTransactionRepositoryDeleteSuccess(t *testing.T) {
 	require.NoError(t, err)
 }
 
-func TestTransactionRepositoryEditAndDeleteErrorPaths(t *testing.T) {
+func TestTransactionRepositoryPrepareEditAndDeleteErrorPaths(t *testing.T) {
 	repo := NewRepository(&mockDynamoDB{}, "transactions")
 
-	err := repo.EditTransaction(context.Background(), "", "tx-1", map[string]any{"WalletID": "wallet-1"})
+	_, err := repo.PrepareEditTransaction("", "tx-1", map[string]any{"WalletID": "wallet-1"})
 	require.EqualError(t, err, "owner ID is required")
 
 	err = repo.DeleteTransaction(context.Background(), "user-1", "")
@@ -353,9 +279,6 @@ func TestTransactionRepositoryDBErrorWrapping(t *testing.T) {
 
 	mock := &mockDynamoDB{
 		getItemFn: func(_ context.Context, _ string, _ map[string]any, _ any) error {
-			return dbErr
-		},
-		updateItemFn: func(_ context.Context, _ string, _ map[string]any, _ string, _ map[string]any, _ map[string]string, _ string, _ any) error {
 			return dbErr
 		},
 		deleteItemFn: func(_ context.Context, _ string, _ map[string]any) error {
@@ -373,14 +296,6 @@ func TestTransactionRepositoryDBErrorWrapping(t *testing.T) {
 	_, err := repo.GetTransaction(context.Background(), "user-1", "tx-1")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "Error on Get")
-	assert.ErrorIs(t, err, dbErr)
-
-	err = repo.EditTransaction(context.Background(), "user-1", "tx-1", map[string]any{
-		"WalletID":   "wallet-1",
-		"CategoryID": "cat-1",
-	})
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "update item")
 	assert.ErrorIs(t, err, dbErr)
 
 	_, _, err = repo.ListTransactionsOfSubModel(context.Background(), "category", "cat-1", "user-1", from, to, "", 10)

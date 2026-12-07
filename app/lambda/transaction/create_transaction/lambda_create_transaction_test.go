@@ -21,16 +21,8 @@ import (
 
 // MockTransactionService is a mock implementation of TransactionService
 type MockTransactionService struct {
-	CreateTransactionFunc        func(ctx context.Context, walletID, walletName, categoryID, categoryName, description, currency, imageURL, transactionType string, amount float64, date time.Time, ownerID string) error
 	PrepareCreateTransactionFunc func(walletID, walletName, categoryID, categoryName, description, currency, imageURL, transactionType string, amount float64, date time.Time, ownerID string) (transaction.Transaction, clients.WriteOp, error)
 	GetTransactionFunc           func(ctx context.Context, transactionID string) (*transaction.Transaction, error)
-}
-
-func (m *MockTransactionService) CreateTransaction(ctx context.Context, walletID, walletName, categoryID, categoryName, description, currency, imageURL, transactionType string, amount float64, date time.Time, ownerID string) error {
-	if m.CreateTransactionFunc != nil {
-		return m.CreateTransactionFunc(ctx, walletID, walletName, categoryID, categoryName, description, currency, imageURL, transactionType, amount, date, ownerID)
-	}
-	return nil
 }
 
 func (m *MockTransactionService) GetTransaction(ctx context.Context, transactionID string, ownerID string) (*transaction.Transaction, error) {
@@ -56,8 +48,8 @@ func (m *MockTransactionService) ListTransactionsOfWallet(ctx context.Context, o
 	return nil, "", nil
 }
 
-func (m *MockTransactionService) EditTransaction(ctx context.Context, ownerID string, transactionID string, changedFields map[string]any) error {
-	return nil
+func (m *MockTransactionService) PrepareEditTransaction(string, string, map[string]any) (clients.WriteOp, error) {
+	return clients.WriteOp{}, nil
 }
 
 func (m *MockTransactionService) DeleteTransaction(ctx context.Context, ownerID string, transactionID string) error {
@@ -79,11 +71,7 @@ func TestHandle_ValidPayload(t *testing.T) {
 	body, err := json.Marshal(payload)
 	require.NoError(t, err)
 
-	mockService := &MockTransactionService{
-		CreateTransactionFunc: func(ctx context.Context, walletID, walletName, categoryID, categoryName, description, currency, imageURL, transactionType string, amount float64, date time.Time, ownerID string) error {
-			return nil
-		},
-	}
+	mockService := &MockTransactionService{}
 
 	handler := newMockTestHandler(mockService)
 	request := events.APIGatewayV2HTTPRequest{
@@ -424,8 +412,8 @@ func TestHandle_ServiceError(t *testing.T) {
 	require.NoError(t, err)
 
 	mockService := &MockTransactionService{
-		CreateTransactionFunc: func(ctx context.Context, walletID, walletName, categoryID, categoryName, description, currency, imageURL, transactionType string, amount float64, date time.Time, ownerID string) error {
-			return errors.New("database error")
+		PrepareCreateTransactionFunc: func(string, string, string, string, string, string, string, string, float64, time.Time, string) (transaction.Transaction, clients.WriteOp, error) {
+			return transaction.Transaction{}, clients.WriteOp{}, errors.New("database error")
 		},
 	}
 
@@ -487,8 +475,8 @@ func TestHandle_CategoryNotFoundReturnsNotFound(t *testing.T) {
 
 func TestHandle_ServiceDeadline(t *testing.T) {
 	service := &MockTransactionService{
-		CreateTransactionFunc: func(context.Context, string, string, string, string, string, string, string, string, float64, time.Time, string) error {
-			return context.DeadlineExceeded
+		PrepareCreateTransactionFunc: func(string, string, string, string, string, string, string, string, float64, time.Time, string) (transaction.Transaction, clients.WriteOp, error) {
+			return transaction.Transaction{}, clients.WriteOp{}, context.DeadlineExceeded
 		},
 	}
 	response, err := newMockTestHandler(service).Handle(context.Background(), events.APIGatewayV2HTTPRequest{
@@ -519,11 +507,7 @@ func TestHandle_ValidDateInRFC3339Format(t *testing.T) {
 	body, err := json.Marshal(payload)
 	require.NoError(t, err)
 
-	mockService := &MockTransactionService{
-		CreateTransactionFunc: func(ctx context.Context, walletID, walletName, categoryID, categoryName, description, currency, imageURL, transactionType string, amount float64, date time.Time, ownerID string) error {
-			return nil
-		},
-	}
+	mockService := &MockTransactionService{}
 
 	handler := newMockTestHandler(mockService)
 	request := events.APIGatewayV2HTTPRequest{
@@ -582,11 +566,6 @@ func TestValidatePayload_WhitespaceIsInvalid(t *testing.T) {
 func (m *MockTransactionService) PrepareCreateTransaction(walletID string, walletName string, categoryID string, categoryName string, description string, currency string, imageURL string, txType string, amount float64, date time.Time, ownerID string) (transaction.Transaction, clients.WriteOp, error) {
 	if m.PrepareCreateTransactionFunc != nil {
 		return m.PrepareCreateTransactionFunc(walletID, walletName, categoryID, categoryName, description, currency, imageURL, txType, amount, date, ownerID)
-	}
-	if m.CreateTransactionFunc != nil {
-		if err := m.CreateTransactionFunc(context.Background(), walletID, walletName, categoryID, categoryName, description, currency, imageURL, txType, amount, date, ownerID); err != nil {
-			return transaction.Transaction{}, clients.WriteOp{}, err
-		}
 	}
 	created := transaction.NewTransaction(walletID, walletName, categoryID, categoryName, description, currency, imageURL, transaction.TransactionType(strings.ToUpper(txType)), amount, date, ownerID)
 	return *created, clients.WriteOp{Kind: clients.WritePut, Table: "items", Item: created}, nil

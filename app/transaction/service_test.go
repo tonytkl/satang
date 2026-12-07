@@ -14,22 +14,14 @@ import (
 
 // mockTransactionRepository implements TransactionRepository for testing.
 type mockTransactionRepository struct {
-	createTransactionFn          func(ctx context.Context, transaction *Transaction) error
 	prepareCreateTransactionFn   func(transaction *Transaction) clients.WriteOp
 	getTransactionFn             func(ctx context.Context, ownerID string, transactionID string) (*Transaction, error)
 	listTransactionsOfSubModelFn func(ctx context.Context, subModelName string, targetID string, ownerID string, fromDate time.Time, toDate time.Time, cursor string, limit int32) ([]Transaction, string, error)
-	editTransactionFn            func(ctx context.Context, ownerID string, transactionID string, changedFields map[string]any) error
+	prepareEditTransactionFn     func(ownerID string, transactionID string, changedFields map[string]any) (clients.WriteOp, error)
 	deleteTransactionFn          func(ctx context.Context, ownerID string, transactionID string) error
 }
 
 var _ Repository = (*mockTransactionRepository)(nil)
-
-func (m *mockTransactionRepository) CreateTransaction(ctx context.Context, transaction *Transaction) error {
-	if m.createTransactionFn != nil {
-		return m.createTransactionFn(ctx, transaction)
-	}
-	return nil
-}
 
 func (m *mockTransactionRepository) GetTransaction(ctx context.Context, ownerID string, transactionID string) (*Transaction, error) {
 	if m.getTransactionFn != nil {
@@ -38,11 +30,11 @@ func (m *mockTransactionRepository) GetTransaction(ctx context.Context, ownerID 
 	return nil, nil
 }
 
-func (m *mockTransactionRepository) EditTransaction(ctx context.Context, ownerID string, transactionID string, changedFields map[string]any) error {
-	if m.editTransactionFn != nil {
-		return m.editTransactionFn(ctx, ownerID, transactionID, changedFields)
+func (m *mockTransactionRepository) PrepareEditTransaction(ownerID string, transactionID string, changedFields map[string]any) (clients.WriteOp, error) {
+	if m.prepareEditTransactionFn != nil {
+		return m.prepareEditTransactionFn(ownerID, transactionID, changedFields)
 	}
-	return nil
+	return clients.WriteOp{}, nil
 }
 
 func (m *mockTransactionRepository) DeleteTransaction(ctx context.Context, ownerID string, transactionID string) error {
@@ -57,39 +49,6 @@ func (m *mockTransactionRepository) ListTransactionsOfSubModel(ctx context.Conte
 		return m.listTransactionsOfSubModelFn(ctx, subModelName, targetID, ownerID, fromDate, toDate, cursor, limit)
 	}
 	return nil, "", nil
-}
-
-func TestCreateTransactionSuccess(t *testing.T) {
-	mock := &mockTransactionRepository{
-		createTransactionFn: func(ctx context.Context, transaction *Transaction) error {
-			assert.Equal(t, 100.0, transaction.Amount)
-			assert.Equal(t, "USD", transaction.Currency)
-			assert.Equal(t, "wallet-1", transaction.WalletID)
-			assert.Equal(t, "category-1", transaction.CategoryID)
-			assert.Equal(t, TransactionTypeExpense, transaction.Type)
-			return nil
-		},
-	}
-
-	service := NewService(mock)
-	ctx := context.Background()
-	testDate := time.Date(2026, time.April, 15, 10, 0, 0, 0, time.UTC)
-
-	err := service.CreateTransaction(
-		ctx,
-		"wallet-1",
-		"My Wallet",
-		"category-1",
-		"Groceries",
-		"Weekly grocery shopping",
-		"USD",
-		"https://example.com/image.png",
-		"expense",
-		100.0,
-		testDate,
-		"user-1",
-	)
-	require.NoError(t, err)
 }
 
 func TestPrepareCreateTransactionSuccess(t *testing.T) {
@@ -169,165 +128,33 @@ func TestPrepareCreateTransactionReturnsRepositoryChanges(t *testing.T) {
 	assert.Equal(t, "repository-populated", created.PK)
 }
 
-func TestCreateTransactionInvalidType(t *testing.T) {
-	service := NewService(&mockTransactionRepository{})
-	ctx := context.Background()
+func TestPrepareCreateTransactionValidatesRequiredFields(t *testing.T) {
 	testDate := time.Date(2026, time.April, 15, 10, 0, 0, 0, time.UTC)
-
-	err := service.CreateTransaction(
-		ctx,
-		"wallet-1",
-		"My Wallet",
-		"category-1",
-		"Groceries",
-		"Weekly grocery shopping",
-		"USD",
-		"https://example.com/image.png",
-		"invalid",
-		100.0,
-		testDate,
-		"user-1",
-	)
-	require.Error(t, err)
-}
-
-func TestCreateTransactionMissingAmount(t *testing.T) {
-	service := NewService(&mockTransactionRepository{})
-	ctx := context.Background()
-	testDate := time.Date(2026, time.April, 15, 10, 0, 0, 0, time.UTC)
-
-	err := service.CreateTransaction(
-		ctx,
-		"wallet-1",
-		"My Wallet",
-		"category-1",
-		"Groceries",
-		"Weekly grocery shopping",
-		"USD",
-		"https://example.com/image.png",
-		"expense",
-		0,
-		testDate,
-		"user-1",
-	)
-	require.Error(t, err)
-}
-
-func TestCreateTransactionMissingCurrency(t *testing.T) {
-	service := NewService(&mockTransactionRepository{})
-	ctx := context.Background()
-	testDate := time.Date(2026, time.April, 15, 10, 0, 0, 0, time.UTC)
-
-	err := service.CreateTransaction(
-		ctx,
-		"wallet-1",
-		"My Wallet",
-		"category-1",
-		"Groceries",
-		"Weekly grocery shopping",
-		"",
-		"https://example.com/image.png",
-		"expense",
-		100.0,
-		testDate,
-		"user-1",
-	)
-	require.Error(t, err)
-}
-
-func TestCreateTransactionMissingWalletID(t *testing.T) {
-	service := NewService(&mockTransactionRepository{})
-	ctx := context.Background()
-	testDate := time.Date(2026, time.April, 15, 10, 0, 0, 0, time.UTC)
-
-	err := service.CreateTransaction(
-		ctx,
-		"",
-		"My Wallet",
-		"category-1",
-		"Groceries",
-		"Weekly grocery shopping",
-		"USD",
-		"https://example.com/image.png",
-		"expense",
-		100.0,
-		testDate,
-		"user-1",
-	)
-	require.Error(t, err)
-}
-
-func TestCreateTransactionMissingCategoryID(t *testing.T) {
-	service := NewService(&mockTransactionRepository{})
-	ctx := context.Background()
-	testDate := time.Date(2026, time.April, 15, 10, 0, 0, 0, time.UTC)
-
-	err := service.CreateTransaction(
-		ctx,
-		"wallet-1",
-		"My Wallet",
-		"",
-		"Groceries",
-		"Weekly grocery shopping",
-		"USD",
-		"https://example.com/image.png",
-		"expense",
-		100.0,
-		testDate,
-		"user-1",
-	)
-	require.Error(t, err)
-}
-
-func TestCreateTransactionMissingDate(t *testing.T) {
-	service := NewService(&mockTransactionRepository{})
-	ctx := context.Background()
-	zeroDate := time.Time{}
-
-	err := service.CreateTransaction(
-		ctx,
-		"wallet-1",
-		"My Wallet",
-		"category-1",
-		"Groceries",
-		"Weekly grocery shopping",
-		"USD",
-		"https://example.com/image.png",
-		"expense",
-		100.0,
-		zeroDate,
-		"user-1",
-	)
-	require.Error(t, err)
-}
-
-func TestCreateTransactionRepositoryError(t *testing.T) {
-	expectedErr := errors.New("database error")
-	mock := &mockTransactionRepository{
-		createTransactionFn: func(ctx context.Context, transaction *Transaction) error {
-			return expectedErr
-		},
+	tests := []struct {
+		name       string
+		walletID   string
+		categoryID string
+		currency   string
+		amount     float64
+		date       time.Time
+	}{
+		{name: "missing amount", walletID: "wallet-1", categoryID: "category-1", currency: "USD", date: testDate},
+		{name: "missing currency", walletID: "wallet-1", categoryID: "category-1", amount: 10, date: testDate},
+		{name: "missing wallet", categoryID: "category-1", currency: "USD", amount: 10, date: testDate},
+		{name: "missing category", walletID: "wallet-1", currency: "USD", amount: 10, date: testDate},
+		{name: "missing date", walletID: "wallet-1", categoryID: "category-1", currency: "USD", amount: 10},
 	}
 
-	service := NewService(mock)
-	ctx := context.Background()
-	testDate := time.Date(2026, time.April, 15, 10, 0, 0, 0, time.UTC)
-
-	err := service.CreateTransaction(
-		ctx,
-		"wallet-1",
-		"My Wallet",
-		"category-1",
-		"Groceries",
-		"Weekly grocery shopping",
-		"USD",
-		"https://example.com/image.png",
-		"expense",
-		100.0,
-		testDate,
-		"user-1",
-	)
-	require.ErrorIs(t, err, expectedErr)
+	service := NewService(&mockTransactionRepository{})
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			_, _, err := service.PrepareCreateTransaction(
+				test.walletID, "My Wallet", test.categoryID, "Groceries", "",
+				test.currency, "", "expense", test.amount, test.date, "user-1",
+			)
+			require.Error(t, err)
+		})
+	}
 }
 
 func TestGetTransactionSuccess(t *testing.T) {
@@ -383,7 +210,7 @@ func TestGetTransactionRepositoryError(t *testing.T) {
 	assert.Nil(t, tx)
 }
 
-func TestCreateTransactionAllTypes(t *testing.T) {
+func TestPrepareCreateTransactionAllTypes(t *testing.T) {
 	testCases := []struct {
 		name     string
 		txType   string
@@ -399,19 +226,10 @@ func TestCreateTransactionAllTypes(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			mock := &mockTransactionRepository{
-				createTransactionFn: func(ctx context.Context, transaction *Transaction) error {
-					assert.Equal(t, tc.wantType, transaction.Type)
-					return nil
-				},
-			}
-
-			service := NewService(mock)
-			ctx := context.Background()
+			service := NewService(&mockTransactionRepository{})
 			testDate := time.Date(2026, time.April, 15, 10, 0, 0, 0, time.UTC)
 
-			err := service.CreateTransaction(
-				ctx,
+			created, _, err := service.PrepareCreateTransaction(
 				"wallet-1",
 				"My Wallet",
 				"category-1",
@@ -425,6 +243,7 @@ func TestCreateTransactionAllTypes(t *testing.T) {
 				"user-1",
 			)
 			require.NoError(t, err)
+			assert.Equal(t, tc.wantType, created.Type)
 		})
 	}
 }
@@ -519,29 +338,24 @@ func TestListTransactionsOfWalletDelegatesToRepository(t *testing.T) {
 	assert.Equal(t, "token-4", token)
 }
 
-func TestEditTransactionRejectsOwnerIDAndNormalizesType(t *testing.T) {
-	service := NewService(&mockTransactionRepository{})
-
-	err := service.EditTransaction(context.Background(), "user-1", "tx-1", map[string]any{"OwnerID": "user-2"})
-	require.EqualError(t, err, "Owner ID is not updateable")
-
-	err = service.EditTransaction(context.Background(), "user-1", "tx-1", map[string]any{"Type": "income"})
-	require.NoError(t, err)
-}
-
-func TestEditTransactionDelegatesToRepository(t *testing.T) {
+func TestPrepareEditTransactionNormalizesType(t *testing.T) {
+	wantOp := clients.WriteOp{Kind: clients.WriteUpdate, Table: "transactions"}
 	mock := &mockTransactionRepository{
-		editTransactionFn: func(ctx context.Context, ownerID string, transactionID string, changedFields map[string]any) error {
+		prepareEditTransactionFn: func(ownerID string, transactionID string, changedFields map[string]any) (clients.WriteOp, error) {
 			assert.Equal(t, "user-1", ownerID)
 			assert.Equal(t, "tx-1", transactionID)
 			assert.Equal(t, TransactionTypeIncome, changedFields["Type"])
-			return nil
+			return wantOp, nil
 		},
 	}
 
 	service := NewService(mock)
-	err := service.EditTransaction(context.Background(), "user-1", "tx-1", map[string]any{"Type": "income"})
+	op, err := service.PrepareEditTransaction("user-1", "tx-1", map[string]any{"Type": "income"})
 	require.NoError(t, err)
+	assert.Equal(t, wantOp, op)
+
+	_, err = service.PrepareEditTransaction("user-1", "tx-1", map[string]any{"OwnerID": "user-2"})
+	require.EqualError(t, err, "Owner ID is not updateable")
 }
 
 func TestDeleteTransactionDelegatesToRepository(t *testing.T) {

@@ -6,11 +6,13 @@ The `infrastructure` directory contains Terraform code for provisioning core AWS
 
 Terraform currently provisions:
 
+- A Cognito user pool and public app client for non-local (currently staging) deployments
 - One DynamoDB table with composite primary key (`PK`, `SK`)
 - Three global secondary indexes (`GSI1`, `GSI2`, `GSI3`)
 - One shared IAM role for Lambda execution
 - Multiple Lambda functions from one reusable module (instantiated via `for_each`)
 - One API Gateway HTTP API with multiple routes integrated to Lambda
+- A JWT authorizer on every deployed API route, backed by the Cognito user pool
 
 ## Directory Layout
 
@@ -48,7 +50,7 @@ Notes:
 
 `main.tf` supports two deployment modes via `environment`:
 
-- `dev` (or any non-`local` value): deploys to AWS using supplied credentials.
+- `staging` (or any non-`local` value): deploys to AWS using supplied credentials.
 - `local`: targets local service endpoints (for local AWS emulators) and uses test credentials.
 
 Local endpoints are controlled by `local_endpoints` in `variables.tf`.
@@ -121,7 +123,7 @@ Current `terraform.tfvars` sets:
 ```hcl
 region      = "ap-southeast-1"
 table_name  = "satang-dynamodb"
-environment = "dev"
+environment = "staging"
 ```
 
 ## Prerequisites
@@ -147,12 +149,62 @@ From `infrastructure/terraform`:
 
 ```bash
 terraform init
-terraform workspace select dev || terraform workspace new dev
+terraform workspace select staging || terraform workspace new staging
 terraform fmt
 terraform validate
 terraform plan -var-file=terraform.tfvars
 terraform apply -var-file=terraform.tfvars
 ```
+
+For the current AWS staging deployment, Terraform creates the Cognito user
+pool, app client, and API Gateway JWT authorizer. Cognito resources are omitted
+when `environment = "local"`. After deployment, read the pool and client IDs:
+
+```bash
+terraform output -raw cognito_user_pool_id
+terraform output -raw cognito_app_client_id
+terraform output -raw api_gateway_jwt_issuer
+```
+
+Sign up and confirm a user with the AWS CLI (replace the values with Terraform
+outputs and the staging region):
+
+```bash
+aws cognito-idp sign-up \
+  --region ap-southeast-1 \
+  --client-id <app-client-id> \
+  --username <email> \
+  --password '<password>' \
+  --user-attributes Name=email,Value=<email> Name=name,Value=<name>
+
+aws cognito-idp confirm-sign-up \
+  --region ap-southeast-1 \
+  --client-id <app-client-id> \
+  --username <email> \
+  --confirmation-code <email-code>
+```
+
+Authenticate with the configured password flow and use the returned **ID
+token** for API requests. The ID token contains the `aud` claim expected by the
+API Gateway JWT authorizer.
+
+```bash
+aws cognito-idp initiate-auth \
+  --region ap-southeast-1 \
+  --client-id <app-client-id> \
+  --auth-flow USER_PASSWORD_AUTH \
+  --auth-parameters USERNAME=<email>,PASSWORD='<password>' \
+  --query 'AuthenticationResult.IdToken' \
+  --output text
+
+curl -H "Authorization: Bearer <id-token>" \
+  "https://<api-id>.execute-api.ap-southeast-1.amazonaws.com/api/v1.0/wallets"
+```
+
+The user profile is created or updated on the first authenticated API request.
+Local SAM does not emulate Cognito; local requests bypass auth and use
+`LOCAL_USER_ID=local-user`. Do not treat the local endpoint as an authorization
+test.
 
 For local emulation, set `environment = "local"` (for example in `terraform.tfvars`) and ensure local endpoints are running.
 

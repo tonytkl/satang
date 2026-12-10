@@ -20,6 +20,7 @@ Globals:
     Environment:
       Variables:
         ENVIRONMENT: local
+        LOCAL_USER_ID: local-user
         TABLE_NAME: !Ref TableName
         AWS_DYNAMODB_ENDPOINT: !Ref DynamoDbEndpoint
 

@@ -12,9 +12,11 @@ import (
 	"github.com/aws/aws-lambda-go/events"
 	"github.com/aws/aws-lambda-go/lambda"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
+	"github.com/tonytkl/satang/auth"
 	"github.com/tonytkl/satang/category"
 	"github.com/tonytkl/satang/clients"
 	"github.com/tonytkl/satang/transaction"
+	"github.com/tonytkl/satang/user"
 	"github.com/tonytkl/satang/utils"
 	"github.com/tonytkl/satang/wallet"
 )
@@ -64,6 +66,7 @@ func main() {
 	// Category dependency
 	categoryRepository := category.NewRepository(db, tableName)
 	categoryService := category.NewService(categoryRepository)
+	profileService := user.NewService(user.NewRepository(db, tableName))
 
 	handler := &editTransactionLambda{
 		txService:       txService,
@@ -73,7 +76,7 @@ func main() {
 		tableName:       tableName,
 	}
 
-	lambda.Start(handler.Handle)
+	lambda.Start(auth.WithProfileSync(profileService, handler.Handle))
 }
 
 func (handler *editTransactionLambda) Handle(ctx context.Context, request events.APIGatewayV2HTTPRequest) (events.APIGatewayV2HTTPResponse, error) {
@@ -92,8 +95,11 @@ func (handler *editTransactionLambda) Handle(ctx context.Context, request events
 		return utils.JsonResponse(http.StatusBadRequest, errorResponse{Message: err.Error()})
 	}
 
-	// TODO: Use actual ownerID from token
-	var ownerID = "1"
+	identity, err := auth.UserFromRequest(request)
+	if err != nil {
+		return utils.JsonResponse(http.StatusUnauthorized, errorResponse{Message: "Unauthorized"})
+	}
+	ownerID := identity.ID
 
 	existingTX, err := handler.txService.GetTransaction(ctx, txID, ownerID)
 	if err != nil {

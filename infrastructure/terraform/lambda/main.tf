@@ -9,7 +9,8 @@ resource "aws_lambda_function" "this" {
 
   environment {
     variables = {
-      TABLE_NAME = var.table_name
+      TABLE_NAME  = var.table_name
+      ENVIRONMENT = var.environment
     }
   }
 }

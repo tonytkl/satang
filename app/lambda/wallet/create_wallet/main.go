@@ -12,8 +12,10 @@ import (
 
 	"github.com/aws/aws-lambda-go/events"
 	"github.com/aws/aws-lambda-go/lambda"
+	"github.com/tonytkl/satang/auth"
 	"github.com/tonytkl/satang/clients"
 	"github.com/tonytkl/satang/transaction"
+	"github.com/tonytkl/satang/user"
 	"github.com/tonytkl/satang/utils"
 	"github.com/tonytkl/satang/wallet"
 )
@@ -51,9 +53,10 @@ func main() {
 	transactionRepository := transaction.NewRepository(db, tableName)
 	transactionService := transaction.NewService(transactionRepository)
 	walletService := wallet.NewService(walletRepository)
+	profileService := user.NewService(user.NewRepository(db, tableName))
 	handler := &createWalletLambda{walletService: walletService, transactionService: transactionService, writer: db}
 
-	lambda.Start(handler.Handle)
+	lambda.Start(auth.WithProfileSync(profileService, handler.Handle))
 }
 
 func (handler *createWalletLambda) Handle(ctx context.Context, request events.APIGatewayV2HTTPRequest) (events.APIGatewayV2HTTPResponse, error) {
@@ -66,8 +69,11 @@ func (handler *createWalletLambda) Handle(ctx context.Context, request events.AP
 		return utils.JsonResponse(http.StatusBadRequest, errorResponse{Message: err.Error()})
 	}
 
-	// TODO: Use actual OwnerID from token
-	ownerID := "1"
+	identity, err := auth.UserFromRequest(request)
+	if err != nil {
+		return utils.JsonResponse(http.StatusUnauthorized, errorResponse{Message: "Unauthorized"})
+	}
+	ownerID := identity.ID
 
 	createdWallet, walletOp, err := handler.walletService.PrepareCreateWallet(
 		ownerID,

@@ -1,4 +1,4 @@
-package models
+package user
 
 import "time"
 
@@ -6,9 +6,11 @@ import "time"
 // DynamoDB keys:
 //
 //	PK = "USER#<ID>"
-//	SK = "#METADATA#<ID>"
+//	SK = "METADATA" (the user's profile record within the partition)
 //	GSI1_PK = "USER_EMAIL#<Email>"
 //	GSI1_SK = "USER#<ID>"
+
+const metadataSortKey = "METADATA"
 
 type User struct {
 	PK        string    `dynamodbav:"PK"`
@@ -26,7 +28,7 @@ func NewUser(id, name, email string) *User {
 	now := time.Now().UTC()
 	return &User{
 		PK:        "USER#" + id,
-		SK:        "#METADATA#" + id,
+		SK:        metadataSortKey,
 		UpdatedAt: now,
 		CreatedAt: now,
 		Name:      name,

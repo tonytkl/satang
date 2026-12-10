@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -17,10 +18,9 @@ var ErrTransactionNotFound = errors.New("transaction not found")
 
 // Repository defines persistence operations for transactions.
 type Repository interface {
-	CreateTransaction(ctx context.Context, transaction *Transaction) error
 	PrepareCreateTransaction(transaction *Transaction) clients.WriteOp
 	GetTransaction(ctx context.Context, ownerID string, transactionID string) (*Transaction, error)
-	EditTransaction(ctx context.Context, ownerID string, transactionID string, changedFields map[string]any) error
+	PrepareEditTransaction(ownerID string, transactionID string, changedFields map[string]any) (clients.WriteOp, error)
 	DeleteTransaction(ctx context.Context, ownerID string, transactionID string) error
 	ListTransactionsOfSubModel(ctx context.Context, subModelName string, targetID string, ownerID string, fromDate time.Time, toDate time.Time, cursor string, limit int32) ([]Transaction, string, error)
 }
@@ -40,19 +40,6 @@ func NewRepository(db clients.DynamoDBClient, tableName string) Repository {
 	}
 }
 
-// Create stores a transaction and populates its derived keys and timestamps.
-// Not using base repository because of GSIs
-func (repository *transactionRepository) CreateTransaction(ctx context.Context, transaction *Transaction) error {
-	repository.populateKeys(transaction)
-
-	err := repository.db.PutItem(ctx, repository.tableName, transaction)
-	if err != nil {
-		return err
-	}
-
-	return nil
-}
-
 // PrepareCreateTransaction builds an insert op (fails if the item exists) for use in an atomic write.
 func (repository *transactionRepository) PrepareCreateTransaction(transaction *Transaction) clients.WriteOp {
 	repository.populateKeys(transaction)
@@ -66,19 +53,10 @@ func (repository *transactionRepository) PrepareCreateTransaction(transaction *T
 }
 
 func (repository *transactionRepository) populateKeys(transaction *Transaction) {
-	sortingKey := utils.GetPartitionKeyWithDate("TX", transaction.Date, transaction.ID)
-
 	transaction.PK = utils.GetPartitionKey("USER", transaction.OwnerID)
 	transaction.SK = utils.GetPartitionKey("TX", transaction.ID)
 
-	transaction.GSI_ByDatePK = utils.GetPartitionKey("USER", transaction.OwnerID)
-	transaction.GSI_ByDateSK = sortingKey
-
-	transaction.GSI_ByCategoryPK = utils.GetPartitionKeySubModel("USER", transaction.OwnerID, "TX_CATEGORY", transaction.CategoryID)
-	transaction.GSI_ByCategorySK = sortingKey
-
-	transaction.GSI_ByWalletPK = utils.GetPartitionKeySubModel("USER", transaction.OwnerID, "TX_WALLET", transaction.WalletID)
-	transaction.GSI_ByWalletSK = sortingKey
+	populateTransactionIndexes(transaction)
 
 	if transaction.CreatedAt.IsZero() {
 		transaction.SetCreatedAt(time.Now().UTC())
@@ -88,39 +66,120 @@ func (repository *transactionRepository) populateKeys(transaction *Transaction) 
 	}
 }
 
+func populateTransactionIndexes(transaction *Transaction) {
+	sortingKey := utils.GetPartitionKeyWithDate("TX", transaction.Date, transaction.ID)
+
+	transaction.GSI_ByDatePK = utils.GetPartitionKey("USER", transaction.OwnerID)
+	transaction.GSI_ByDateSK = sortingKey
+	transaction.GSI_ByCategoryPK = utils.GetPartitionKeySubModel("USER", transaction.OwnerID, "TX_CATEGORY", transaction.CategoryID)
+	transaction.GSI_ByCategorySK = sortingKey
+	transaction.GSI_ByWalletPK = utils.GetPartitionKeySubModel("USER", transaction.OwnerID, "TX_WALLET", transaction.WalletID)
+	transaction.GSI_ByWalletSK = sortingKey
+}
+
 func (repository *transactionRepository) GetTransaction(ctx context.Context, ownerID string, transactionID string) (*Transaction, error) {
 	return repository.baseRepository.Get(ctx, ownerID, transactionID)
 }
 
-func (repository *transactionRepository) EditTransaction(ctx context.Context, ownerID string, transactionID string, changedFields map[string]any) error {
+// PrepareEditTransaction builds a conditional update for an atomic edit transaction.
+func (repository *transactionRepository) PrepareEditTransaction(ownerID string, transactionID string, changedFields map[string]any) (clients.WriteOp, error) {
+	updatedFields, err := repository.updatedFields(ownerID, transactionID, changedFields)
+	if err != nil {
+		return clients.WriteOp{}, err
+	}
+	if ownerID == "" {
+		return clients.WriteOp{}, errors.New("owner ID is required")
+	}
+	if transactionID == "" {
+		return clients.WriteOp{}, errors.New("item ID is required")
+	}
+	if len(changedFields) == 0 {
+		return clients.WriteOp{}, utils.ValidationError(errors.New("Update payload is required"))
+	}
+
+	raw := make(map[string]any, len(updatedFields)+1)
+	for key, value := range updatedFields {
+		raw[key] = value
+	}
+	raw["UpdatedAt"] = time.Now().UTC()
+
+	delete(raw, "PK")
+	delete(raw, "SK")
+	delete(raw, "ID")
+	delete(raw, "OwnerID")
+	delete(raw, "CreatedAt")
+
+	attributes := make([]string, 0, len(raw))
+	for attribute := range raw {
+		attributes = append(attributes, attribute)
+	}
+	sort.Strings(attributes)
+
+	setParts := make([]string, 0, len(attributes))
+	values := map[string]any{":id": transactionID}
+	names := make(map[string]string, len(attributes))
+	for index, attribute := range attributes {
+		namePlaceholder := fmt.Sprintf("#n%d", index)
+		valuePlaceholder := fmt.Sprintf(":v%d", index)
+		setParts = append(setParts, namePlaceholder+" = "+valuePlaceholder)
+		names[namePlaceholder] = attribute
+		values[valuePlaceholder] = raw[attribute]
+	}
+
+	return clients.WriteOp{
+		Kind:       clients.WriteUpdate,
+		Table:      repository.tableName,
+		Key:        map[string]any{"PK": utils.GetPartitionKey("USER", ownerID), "SK": utils.GetPartitionKey("TX", transactionID)},
+		UpdateExpr: "SET " + strings.Join(setParts, ","),
+		Values:     values,
+		Names:      names,
+		Condition:  "attribute_exists(PK) AND attribute_exists(SK) AND ID = :id",
+	}, nil
+}
+
+func (repository *transactionRepository) updatedFields(ownerID string, transactionID string, changedFields map[string]any) (map[string]any, error) {
 	updatedFields := make(map[string]any, len(changedFields)+5)
 	for key, value := range changedFields {
 		updatedFields[key] = value
 	}
 
-	if walletID, ok := updatedFields["WalletID"].(string); ok {
-		updatedFields["GSI_ByWalletPK"] = utils.GetPartitionKeySubModel("USER", ownerID, "TX_WALLET", walletID)
+	indexFields := &Transaction{
+		ID:      transactionID,
+		OwnerID: ownerID,
 	}
-
-	if categoryID, ok := updatedFields["CategoryID"].(string); ok {
-		updatedFields["GSI_ByCategoryPK"] = utils.GetPartitionKeySubModel("USER", ownerID, "TX_CATEGORY", categoryID)
+	walletID, hasWallet := updatedFields["WalletID"].(string)
+	if hasWallet {
+		indexFields.WalletID = walletID
+	}
+	categoryID, hasCategory := updatedFields["CategoryID"].(string)
+	if hasCategory {
+		indexFields.CategoryID = categoryID
 	}
 
 	dateValue, hasDate := updatedFields["Date"]
 	if hasDate {
 		transactionDate, ok := dateValue.(time.Time)
 		if !ok {
-			return errors.New("Date must be time.Time")
+			return nil, errors.New("Date must be time.Time")
 		}
 
-		sortingKey := utils.GetPartitionKeyWithDate("TX", transactionDate, transactionID)
-		updatedFields["GSI_ByDateSK"] = sortingKey
-		updatedFields["GSI_ByCategorySK"] = sortingKey
-		updatedFields["GSI_ByWalletSK"] = sortingKey
+		indexFields.Date = transactionDate
 	}
 
-	_, err := repository.baseRepository.Update(ctx, ownerID, transactionID, updatedFields)
-	return err
+	populateTransactionIndexes(indexFields)
+	if hasWallet {
+		updatedFields["GSI2_PK"] = indexFields.GSI_ByWalletPK
+	}
+	if hasCategory {
+		updatedFields["GSI3_PK"] = indexFields.GSI_ByCategoryPK
+	}
+	if hasDate {
+		updatedFields["GSI1_SK"] = indexFields.GSI_ByDateSK
+		updatedFields["GSI3_SK"] = indexFields.GSI_ByCategorySK
+		updatedFields["GSI2_SK"] = indexFields.GSI_ByWalletSK
+	}
+
+	return updatedFields, nil
 }
 
 func (repository *transactionRepository) DeleteTransaction(ctx context.Context, ownerID string, transactionID string) error {

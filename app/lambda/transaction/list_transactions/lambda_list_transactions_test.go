@@ -4,10 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/tonytkl/satang/clients"
 	"net/http"
 	"testing"
 	"time"
+
+	"github.com/tonytkl/satang/clients"
 
 	"github.com/aws/aws-lambda-go/events"
 	"github.com/stretchr/testify/assert"
@@ -43,10 +44,6 @@ func TestListTransactionsLambdaHandleInvalidRangeAndLimit(t *testing.T) {
 	}
 }
 
-func (m *mockTransactionService) CreateTransaction(ctx context.Context, walletID, walletName, categoryID, categoryName, description, currency, imageURL, txType string, amount float64, date time.Time, ownerID string) error {
-	return nil
-}
-
 func (m *mockTransactionService) GetTransaction(ctx context.Context, transactionID string, ownerID string) (*transaction.Transaction, error) {
 	return nil, nil
 }
@@ -73,8 +70,8 @@ func (m *mockTransactionService) ListTransactionsOfWallet(ctx context.Context, o
 	return nil, "", nil
 }
 
-func (m *mockTransactionService) EditTransaction(ctx context.Context, ownerID string, transactionID string, changedFields map[string]any) error {
-	return nil
+func (m *mockTransactionService) PrepareEditTransaction(string, string, map[string]any) (clients.WriteOp, error) {
+	return clients.WriteOp{}, nil
 }
 
 func (m *mockTransactionService) DeleteTransaction(ctx context.Context, ownerID string, transactionID string) error {
@@ -249,6 +246,6 @@ func TestListTransactionsLambdaHandleInvalidTransactionSchema(t *testing.T) {
 	assert.Contains(t, payload.Message, "id is required")
 }
 
-func (m *mockTransactionService) PrepareCreateTransaction(walletID string, walletName string, categoryID string, categoryName string, description string, currency string, imageURL string, txType string, amount float64, date time.Time, ownerID string) (clients.WriteOp, error) {
-	return clients.WriteOp{}, nil
+func (m *mockTransactionService) PrepareCreateTransaction(walletID string, walletName string, categoryID string, categoryName string, description string, currency string, imageURL string, txType string, amount float64, date time.Time, ownerID string) (transaction.Transaction, clients.WriteOp, error) {
+	return transaction.Transaction{}, clients.WriteOp{}, nil
 }

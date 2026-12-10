@@ -13,6 +13,10 @@ locals {
       function_name = "satang-list-transactions"
       artifact_path = "../../aws/lambda/list_transactions.zip"
     }
+    edit_transaction = {
+      function_name = "satang-edit-transaction"
+      artifact_path = "../../aws/lambda/edit_transaction.zip"
+    }
   }
   wallet_functions = {
     # Wallets

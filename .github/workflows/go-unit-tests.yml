@@ -3,8 +3,6 @@ name: Go Unit Tests
 on:
   pull_request:
     types: [opened, synchronize, reopened]
-    paths:
-      - app/**
 
 concurrency:
   group: go-unit-tests-${{ github.event.pull_request.number }}

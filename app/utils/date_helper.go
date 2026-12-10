@@ -1,10 +1,20 @@
 package utils
 
-import "time"
+import (
+	"errors"
+	"time"
+)
 
 func ParseDate(dateText string) (time.Time, error) {
-	if parsed, err := time.Parse(time.RFC3339, dateText); err == nil {
-		return parsed, nil
+	parsed, err := time.Parse(time.RFC3339, dateText)
+	if err != nil {
+		parsed, err = time.Parse("2006-01-02", dateText)
 	}
-	return time.Parse("2006-01-02", dateText)
+	if err != nil {
+		return time.Time{}, err
+	}
+	if parsed.IsZero() {
+		return time.Time{}, errors.New("date must not be zero")
+	}
+	return parsed, nil
 }

@@ -98,7 +98,7 @@ func (handler *editTransactionLambda) Handle(ctx context.Context, request events
 	existingTX, err := handler.txService.GetTransaction(ctx, txID, ownerID)
 	if err != nil {
 		if errors.Is(err, transaction.ErrTransactionNotFound) {
-			return utils.JsonResponse(utils.ErrorStatusCode(err), errorResponse{Message: "No transaction match given query"})
+			return utils.JsonResponse(http.StatusNotFound, errorResponse{Message: "No transaction match given query"})
 		}
 		return utils.JsonResponse(utils.ErrorStatusCode(err), errorResponse{Message: "Failed to query transaction"})
 	}
@@ -109,7 +109,7 @@ func (handler *editTransactionLambda) Handle(ctx context.Context, request events
 	// Validate category
 	var changedCategory category.Category
 	categoryID := existingTX.CategoryID
-	categoryChanged := payload.CategoryID != nil && *payload.CategoryID != existingTX.CategoryID
+	categoryChanged := payload.CategoryID != nil
 	if categoryChanged {
 		categoryID = *payload.CategoryID
 		changedCategory, err = handler.categoryService.GetCategory(ctx, ownerID, categoryID)
@@ -124,7 +124,7 @@ func (handler *editTransactionLambda) Handle(ctx context.Context, request events
 	// Validate wallet
 	var changedWallet wallet.Wallet
 	walletID := existingTX.WalletID
-	walletChanged := payload.WalletID != nil && *payload.WalletID != existingTX.WalletID
+	walletChanged := payload.WalletID != nil
 	if walletChanged {
 		walletID = *payload.WalletID
 		changedWallet, err = handler.walletService.GetWallet(ctx, ownerID, walletID)
@@ -138,7 +138,7 @@ func (handler *editTransactionLambda) Handle(ctx context.Context, request events
 
 	changedFields, err := mapChangedFields(&payload)
 	if err != nil {
-		return utils.JsonResponse(utils.ErrorStatusCode(err), errorResponse{Message: err.Error()})
+		return utils.JsonResponse(http.StatusBadRequest, errorResponse{Message: err.Error()})
 	}
 
 	if categoryChanged {

@@ -202,7 +202,7 @@ func normalizeEditFields(changedFields map[string]any) (map[string]any, error) {
 
 		categoryType, err := getTransactionType(strTransactionType)
 		if err != nil {
-			return nil, err
+			return nil, utils.ValidationError(err)
 		}
 		normalizedFields["Type"] = categoryType
 	}

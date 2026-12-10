@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"net/http"
 	"testing"
 	"time"
 
@@ -19,6 +20,7 @@ type editTransactionServiceStub struct {
 	transaction.Service
 	existing   *transaction.Transaction
 	updated    *transaction.Transaction
+	getErr     error
 	editFields map[string]any
 	editCalled bool
 	getCalls   int
@@ -26,6 +28,9 @@ type editTransactionServiceStub struct {
 
 func (service *editTransactionServiceStub) GetTransaction(context.Context, string, string) (*transaction.Transaction, error) {
 	service.getCalls++
+	if service.getErr != nil {
+		return nil, service.getErr
+	}
 	if service.getCalls > 1 {
 		return service.updated, nil
 	}
@@ -175,8 +180,92 @@ func TestEditTransactionAcceptsPartialPatch(t *testing.T) {
 	assert.Equal(t, map[string]any{"PK": "USER#1", "SK": "CATEGORY#category-existing"}, writer.ops[1].Key)
 }
 
+func TestEditTransactionLooksUpPresentReferenceIDs(t *testing.T) {
+	date := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
+	txService := &editTransactionServiceStub{
+		existing: &transaction.Transaction{
+			ID: "tx-1", WalletID: "wallet-1", CategoryID: "category-1",
+		},
+		updated: &transaction.Transaction{
+			ID: "tx-1", WalletID: "wallet-1", WalletName: "Primary wallet",
+			CategoryID: "category-1", CategoryName: "Primary category",
+			Type: transaction.TransactionTypeExpense, Amount: 20, Currency: "USD",
+			Date: date, OwnerID: "1", CreatedAt: date, UpdatedAt: date,
+		},
+	}
+	walletService := &walletLookupStub{
+		result: wallet.Wallet{ID: "wallet-1", Name: "Primary wallet"},
+	}
+	categoryService := &categoryLookupStub{
+		result: category.Category{ID: "category-1", Name: "Primary category"},
+	}
+	writer := &transactionalWriterStub{}
+	handler := &editTransactionLambda{
+		txService:       txService,
+		walletService:   walletService,
+		categoryService: categoryService,
+		writer:          writer,
+		tableName:       "transactions",
+	}
+
+	response, err := handler.Handle(context.Background(), events.APIGatewayV2HTTPRequest{
+		PathParameters: map[string]string{"transaction_id": "tx-1"},
+		Body:           `{"walletId":"wallet-1","categoryId":"category-1","amount":20}`,
+	})
+
+	require.NoError(t, err)
+	assert.Equal(t, http.StatusOK, response.StatusCode)
+	assert.Equal(t, 1, walletService.calls)
+	assert.Equal(t, 1, categoryService.calls)
+	assert.Equal(t, "Primary wallet", txService.editFields["WalletName"])
+	assert.Equal(t, "Primary category", txService.editFields["CategoryName"])
+	require.Len(t, writer.ops, 3)
+}
+
+func TestEditTransactionReturnsNotFoundForMissingTransaction(t *testing.T) {
+	txService := &editTransactionServiceStub{
+		getErr: transaction.ErrTransactionNotFound,
+	}
+	handler := &editTransactionLambda{
+		txService: txService,
+		writer:    &transactionalWriterStub{},
+	}
+
+	response, err := handler.Handle(context.Background(), events.APIGatewayV2HTTPRequest{
+		PathParameters: map[string]string{"transaction_id": "tx-missing"},
+		Body:           `{"amount":20}`,
+	})
+
+	require.NoError(t, err)
+	assert.Equal(t, http.StatusNotFound, response.StatusCode)
+	assert.Contains(t, response.Body, "No transaction match given query")
+	assert.False(t, txService.editCalled)
+}
+
 func float64Pointer(value float64) *float64 {
 	return &value
+}
+
+func TestEditTransactionRejectsZeroDateBeforePreparingUpdate(t *testing.T) {
+	txService := &editTransactionServiceStub{
+		existing: &transaction.Transaction{
+			ID: "tx-1", WalletID: "wallet-existing", CategoryID: "category-existing",
+		},
+	}
+	writer := &transactionalWriterStub{}
+	handler := &editTransactionLambda{
+		txService: txService,
+		writer:    writer,
+	}
+
+	response, err := handler.Handle(context.Background(), events.APIGatewayV2HTTPRequest{
+		PathParameters: map[string]string{"transaction_id": "tx-1"},
+		Body:           `{"date":"0001-01-01"}`,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, 400, response.StatusCode)
+	assert.False(t, txService.editCalled)
+	assert.Empty(t, writer.ops)
 }
 
 func stringPointer(value string) *string {

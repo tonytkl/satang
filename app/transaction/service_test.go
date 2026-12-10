@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/tonytkl/satang/clients"
+	"github.com/tonytkl/satang/utils"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -356,6 +357,15 @@ func TestPrepareEditTransactionNormalizesType(t *testing.T) {
 
 	_, err = service.PrepareEditTransaction("user-1", "tx-1", map[string]any{"OwnerID": "user-2"})
 	require.EqualError(t, err, "Owner ID is not updateable")
+}
+
+func TestPrepareEditTransactionInvalidTypeIsValidationError(t *testing.T) {
+	service := NewService(&mockTransactionRepository{})
+
+	_, err := service.PrepareEditTransaction("user-1", "tx-1", map[string]any{"Type": "invalid"})
+
+	require.Error(t, err)
+	assert.Equal(t, 400, utils.ErrorStatusCode(err))
 }
 
 func TestDeleteTransactionDelegatesToRepository(t *testing.T) {

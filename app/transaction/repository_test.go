@@ -244,9 +244,11 @@ func TestTransactionRepositoryPrepareEditTransaction(t *testing.T) {
 	assert.Equal(t, "attribute_exists(PK) AND attribute_exists(SK) AND ID = :id", op.Condition)
 	assert.Equal(t, "tx-1", op.Values[":id"])
 	assert.Equal(t, "wallet-2", op.Values[strings.Replace(findPlaceholderByAttribute(t, op.Names, "WalletID"), "#n", ":v", 1)])
-	assert.Equal(t, "USER#user-1#TX_WALLET#wallet-2", op.Values[strings.Replace(findPlaceholderByAttribute(t, op.Names, "GSI_ByWalletPK"), "#n", ":v", 1)])
-	assert.Equal(t, "USER#user-1#TX_CATEGORY#cat-2", op.Values[strings.Replace(findPlaceholderByAttribute(t, op.Names, "GSI_ByCategoryPK"), "#n", ":v", 1)])
-	assert.Equal(t, "TX#2026-04-20#tx-1", op.Values[strings.Replace(findPlaceholderByAttribute(t, op.Names, "GSI_ByDateSK"), "#n", ":v", 1)])
+	assert.Equal(t, "USER#user-1#TX_WALLET#wallet-2", op.Values[strings.Replace(findPlaceholderByAttribute(t, op.Names, "GSI2_PK"), "#n", ":v", 1)])
+	assert.Equal(t, "USER#user-1#TX_CATEGORY#cat-2", op.Values[strings.Replace(findPlaceholderByAttribute(t, op.Names, "GSI3_PK"), "#n", ":v", 1)])
+	assert.Equal(t, "TX#2026-04-20#tx-1", op.Values[strings.Replace(findPlaceholderByAttribute(t, op.Names, "GSI1_SK"), "#n", ":v", 1)])
+	assert.Equal(t, "TX#2026-04-20#tx-1", op.Values[strings.Replace(findPlaceholderByAttribute(t, op.Names, "GSI2_SK"), "#n", ":v", 1)])
+	assert.Equal(t, "TX#2026-04-20#tx-1", op.Values[strings.Replace(findPlaceholderByAttribute(t, op.Names, "GSI3_SK"), "#n", ":v", 1)])
 }
 
 func TestTransactionRepositoryDeleteSuccess(t *testing.T) {

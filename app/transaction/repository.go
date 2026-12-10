@@ -168,15 +168,15 @@ func (repository *transactionRepository) updatedFields(ownerID string, transacti
 
 	populateTransactionIndexes(indexFields)
 	if hasWallet {
-		updatedFields["GSI_ByWalletPK"] = indexFields.GSI_ByWalletPK
+		updatedFields["GSI2_PK"] = indexFields.GSI_ByWalletPK
 	}
 	if hasCategory {
-		updatedFields["GSI_ByCategoryPK"] = indexFields.GSI_ByCategoryPK
+		updatedFields["GSI3_PK"] = indexFields.GSI_ByCategoryPK
 	}
 	if hasDate {
-		updatedFields["GSI_ByDateSK"] = indexFields.GSI_ByDateSK
-		updatedFields["GSI_ByCategorySK"] = indexFields.GSI_ByCategorySK
-		updatedFields["GSI_ByWalletSK"] = indexFields.GSI_ByWalletSK
+		updatedFields["GSI1_SK"] = indexFields.GSI_ByDateSK
+		updatedFields["GSI3_SK"] = indexFields.GSI_ByCategorySK
+		updatedFields["GSI2_SK"] = indexFields.GSI_ByWalletSK
 	}
 
 	return updatedFields, nil

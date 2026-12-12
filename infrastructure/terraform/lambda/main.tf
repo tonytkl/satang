@@ -8,9 +8,14 @@ resource "aws_lambda_function" "this" {
   source_code_hash = filebase64sha256(var.artifact_path)
 
   environment {
-    variables = {
-      TABLE_NAME  = var.table_name
-      ENVIRONMENT = var.environment
-    }
+    variables = merge(
+      {
+        TABLE_NAME  = var.table_name
+        ENVIRONMENT = var.environment
+      },
+      lower(var.environment) == "local" ? {
+        LOCAL_USER_ID = "local-user"
+      } : {}
+    )
   }
 }

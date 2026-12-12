@@ -22,10 +22,10 @@ app/
 │   ├── repository.go       # Data access
 │   ├── service.go          # Business logic
 │   └── schema.go           # Request/response schemas (where applicable)
+├── auth/                   # Cognito JWT identity and profile sync
 ├── repository/             # Generic BaseRepository shared by domains
 ├── clients/                # AWS SDK client wrappers (DynamoDB)
 ├── lambda/<domain>/<op>/   # Lambda handler entry points (main.go) per operation
-├── models/                 # Shared models
 ├── utils/                  # Helpers (API Gateway, dates, keys, constants)
 └── go.mod
 ```

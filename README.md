@@ -12,10 +12,10 @@ The repository is split into:
 .
 ├── app/
 │   ├── <domain>/        # One package per domain (transaction, wallet, category, ...)
+│   ├── auth/
 │   ├── clients/
 │   ├── repository/
 │   ├── lambda/
-│   ├── models/
 │   ├── utils/
 │   └── go.mod
 ├── scripts/
@@ -73,6 +73,22 @@ The DynamoDB client supports local mode with these variables:
 - `AWS_DYNAMODB_ENDPOINT=http://localhost:8000` (optional, defaults to localhost in local mode)
 
 Without local mode, the app uses AWS SDK default credential/provider chain.
+
+## Authentication
+
+AWS deployments outside `local` provision a Cognito user pool and app client, and
+API Gateway requires a valid Cognito JWT on every deployed route. Send the
+Cognito **ID token** in the `Authorization: Bearer <token>` header; API Gateway
+validates it before invoking a Lambda. The Lambda uses its verified `sub` claim
+as the data owner ID and syncs the user's `name` and `email` claims to the
+DynamoDB user profile.
+
+Local SAM intentionally skips Cognito authentication. It uses the configured
+`LOCAL_USER_ID` (`local-user`) for local data only. This local bypass is not
+present in AWS deployments; use staging to exercise Cognito authorization.
+
+See [infrastructure/README.md](./infrastructure/README.md) for staging Cognito
+outputs and commands to sign up, obtain an ID token, and call the API.
 
 ## Additional Documentation
 

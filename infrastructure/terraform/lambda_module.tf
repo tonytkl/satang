@@ -38,24 +38,24 @@ locals {
     }
   }
   category_functions = {
-      # Categories
-      create_category = {
-        function_name = "satang-create-category"
-        artifact_path = "../../aws/lambda/create_category.zip"
-      }
-      get_category = {
-        function_name = "satang-get-category"
-        artifact_path = "../../aws/lambda/get_category.zip"
-      }
-      list_categories = {
-        function_name = "satang-list-categories"
-        artifact_path = "../../aws/lambda/list_categories.zip"
-      }
-      edit_category = {
-        function_name = "satang-edit-category"
-        artifact_path = "../../aws/lambda/edit_category.zip"
-      }
+    # Categories
+    create_category = {
+      function_name = "satang-create-category"
+      artifact_path = "../../aws/lambda/create_category.zip"
     }
+    get_category = {
+      function_name = "satang-get-category"
+      artifact_path = "../../aws/lambda/get_category.zip"
+    }
+    list_categories = {
+      function_name = "satang-list-categories"
+      artifact_path = "../../aws/lambda/list_categories.zip"
+    }
+    edit_category = {
+      function_name = "satang-edit-category"
+      artifact_path = "../../aws/lambda/edit_category.zip"
+    }
+  }
   lambda_functions = merge(local.transaction_functions, local.wallet_functions, local.category_functions)
 }
 
@@ -65,6 +65,7 @@ module "lambdas" {
   source          = "./lambda"
   lambda_role_arn = aws_iam_role.lambda_role.arn
   table_name      = aws_dynamodb_table.dynamodb_table.name
+  environment     = var.environment
   function_name   = each.value.function_name
   artifact_path   = each.value.artifact_path
 

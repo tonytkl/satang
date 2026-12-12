@@ -3,6 +3,10 @@ variable "function_name" {
   type        = string
 }
 
+variable "environment" {
+  type = string
+}
+
 variable "artifact_path" {
   description = "Path to the Lambda zip artifact"
   type        = string

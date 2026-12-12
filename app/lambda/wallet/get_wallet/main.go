@@ -10,7 +10,9 @@ import (
 
 	"github.com/aws/aws-lambda-go/events"
 	"github.com/aws/aws-lambda-go/lambda"
+	"github.com/tonytkl/satang/auth"
 	"github.com/tonytkl/satang/clients"
+	"github.com/tonytkl/satang/user"
 	"github.com/tonytkl/satang/utils"
 	"github.com/tonytkl/satang/wallet"
 )
@@ -37,9 +39,10 @@ func main() {
 
 	walletRepository := wallet.NewRepository(db, tableName)
 	walletService := wallet.NewService(walletRepository)
+	profileService := user.NewService(user.NewRepository(db, tableName))
 	handler := &getWalletLambda{service: walletService}
 
-	lambda.Start(handler.Handle)
+	lambda.Start(auth.WithProfileSync(profileService, handler.Handle))
 }
 
 func (handler *getWalletLambda) Handle(ctx context.Context, request events.APIGatewayV2HTTPRequest) (events.APIGatewayV2HTTPResponse, error) {
@@ -48,8 +51,11 @@ func (handler *getWalletLambda) Handle(ctx context.Context, request events.APIGa
 		return utils.JsonResponse(http.StatusBadRequest, errorResponse{Message: "Wallet ID is required"})
 	}
 
-	// TODO: Get user from authentication context
-	ownerID := "1"
+	identity, err := auth.UserFromRequest(request)
+	if err != nil {
+		return utils.JsonResponse(http.StatusUnauthorized, errorResponse{Message: "Unauthorized"})
+	}
+	ownerID := identity.ID
 
 	w, err := handler.service.GetWallet(ctx, ownerID, walletID)
 	if err != nil {

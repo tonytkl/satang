@@ -3,6 +3,11 @@ variable "api_id" {
   type        = string
 }
 
+variable "authorizer_id" {
+  type    = string
+  default = ""
+}
+
 variable "api_execution_arn" {
   description = "HTTP API Gateway execution ARN"
   type        = string

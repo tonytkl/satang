@@ -69,7 +69,38 @@ locals {
     }
   }
 
-  api_routes = merge(local.transaction_routes, local.wallet_routes)
+  category_routes = {
+    create_category = {
+      method                  = "POST"
+      path                    = "/api/v1.0/categories"
+      integration_uri         = module.lambdas["create_category"].invoke_arn
+      lambda_function_name    = module.lambdas["create_category"].function_name
+      permission_statement_id = "AllowExecutionFromAPIGatewayCreateCategory"
+    }
+    get_category = {
+      method                  = "GET"
+      path                    = "/api/v1.0/categories/{category_id}"
+      integration_uri         = module.lambdas["get_category"].invoke_arn
+      lambda_function_name    = module.lambdas["get_category"].function_name
+      permission_statement_id = "AllowExecutionFromAPIGatewayGetCategory"
+    }
+    list_categories = {
+      method                  = "GET"
+      path                    = "/api/v1.0/categories"
+      integration_uri         = module.lambdas["list_categories"].invoke_arn
+      lambda_function_name    = module.lambdas["list_categories"].function_name
+      permission_statement_id = "AllowExecutionFromAPIGatewayListCategories"
+    }
+    edit_category = {
+      method                  = "PATCH"
+      path                    = "/api/v1.0/categories/{category_id}"
+      integration_uri         = module.lambdas["edit_category"].invoke_arn
+      lambda_function_name    = module.lambdas["edit_category"].function_name
+      permission_statement_id = "AllowExecutionFromAPIGatewayEditCategory"
+    }
+  }
+
+  api_routes = merge(local.transaction_routes, local.wallet_routes, local.category_routes)
 }
 
 module "api_routes" {
@@ -84,6 +115,7 @@ module "api_routes" {
   route_key                      = "${each.value.method} ${each.value.path}"
   lambda_function_name           = each.value.lambda_function_name
   lambda_permission_statement_id = each.value.permission_statement_id
+  authorizer_id                  = local.enable_cognito_auth ? aws_apigatewayv2_authorizer.cognito[0].id : ""
 }
 
 resource "aws_apigatewayv2_stage" "default" {

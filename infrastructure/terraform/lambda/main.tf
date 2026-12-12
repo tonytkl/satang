@@ -11,10 +11,11 @@ resource "aws_lambda_function" "this" {
     variables = merge(
       {
         TABLE_NAME  = var.table_name
-        ENVIRONMENT = var.environment
+        ENVIRONMENT = lower(var.environment)
       },
       lower(var.environment) == "local" ? {
-        LOCAL_USER_ID = "local-user"
+        LOCAL_USER_ID         = "local-user"
+        AWS_DYNAMODB_ENDPOINT = "http://host.docker.internal:8000"
       } : {}
     )
   }

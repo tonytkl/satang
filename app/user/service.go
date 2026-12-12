@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/tonytkl/satang/clients"
 )
@@ -40,20 +39,21 @@ func (service *service) SyncProfile(ctx context.Context, id, name, email string)
 		if profile == nil {
 			return errors.New("load user profile: repository returned an empty profile")
 		}
+		updates := NewUser(id, "", "")
 		changed := false
 		if name != "" && profile.Name != name {
-			profile.Name = name
+			updates.Name = name
 			changed = true
 		}
 		if email != "" && profile.Email != email {
-			profile.Email = email
-			profile.GSIPK = "USER_EMAIL#" + email
+			updates.Email = email
+			updates.GSIPK = "USER_EMAIL#" + email
 			changed = true
 		}
 		if !changed {
 			return nil
 		}
-		profile.UpdatedAt = time.Now().UTC()
+		profile = updates
 	}
 
 	if err := service.repository.Save(ctx, profile); err != nil {

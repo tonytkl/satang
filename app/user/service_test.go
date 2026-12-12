@@ -60,3 +60,16 @@ func TestSyncProfileUpdatesChangedClaims(t *testing.T) {
 	assert.Equal(t, "janet@example.com", repository.saved.Email)
 	assert.Equal(t, "USER_EMAIL#janet@example.com", repository.saved.GSIPK)
 }
+
+func TestSyncProfileOnlyPersistsChangedClaims(t *testing.T) {
+	profile := NewUser("cognito-sub", "Jane", "jane@example.com")
+	repository := &mockRepository{profile: profile}
+
+	err := NewService(repository).SyncProfile(context.Background(), "cognito-sub", "", "janet@example.com")
+
+	require.NoError(t, err)
+	require.NotNil(t, repository.saved)
+	assert.Empty(t, repository.saved.Name)
+	assert.Equal(t, "janet@example.com", repository.saved.Email)
+	assert.Equal(t, "USER_EMAIL#janet@example.com", repository.saved.GSIPK)
+}

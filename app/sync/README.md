@@ -4,6 +4,45 @@ The backend exposes a manually invoked, authenticated `POST /api/v1.0/sync`.
 This document defines the body handled by `app/sync` and the response contract.
 Deployment route and IAM configuration are maintained with infrastructure code.
 
+## Sync at a glance
+
+Each device edits its own local data first. When the user invokes sync, the
+device **pushes** pending edits and **pulls** accepted changes from the server
+in the same request. The server does not push changes to other devices; they
+receive them when they sync.
+
+This example shows a successful, single-page sync from two devices on the same
+account:
+
+```mermaid
+sequenceDiagram
+    actor User
+    participant A as Device A (local data + outbox)
+    participant API as Sync API
+    participant DB as Server data + journal
+    participant B as Device B (local data + outbox)
+
+    User->>A: Edit a wallet
+    A->>A: Save locally and queue an operation
+    User->>A: Start sync
+    A->>API: Push operation + pull from cursor
+    API->>DB: Accept edit and save record, revision, journal entry and receipt atomically
+    DB-->>API: Accepted result + journal page
+    API-->>A: results + changes + cursor
+    A->>A: Apply response and save cursor atomically
+    User->>B: Start sync
+    B->>API: Pull from B's cursor (no pending operations)
+    API->>DB: Read journal changes after B's cursor
+    DB-->>API: Journal page containing the wallet edit
+    API-->>B: changes + cursor
+    B->>B: Apply response and save cursor atomically
+```
+
+`results` answer **what happened to my submitted operations?** `changes` answer
+**what accepted changes should this device learn about?** Device A's own edit
+can appear in both. Each device maintains its own cursor, so syncing A does not
+advance B's position.
+
 ## Request
 
 ```json
@@ -141,6 +180,27 @@ Two kinds of timestamps/numbers have different jobs:
 - `revision` is assigned by the server and orders accepted journal changes for
   pulling. It is not compared with `updatedAt` to decide edit conflicts.
 
+For a new operation (not a retry), the server decides its outcome like this:
+
+```mermaid
+flowchart TD
+    Op["Incoming operation"] --> Valid{"Valid mutation?"}
+    Valid -- No --> Rejected["Rejected: return code and message"]
+    Valid -- Yes --> Current{"Existing record or tombstone?"}
+    Current -- No --> Rules{"Other rules pass?"}
+    Current -- Yes --> Newer{"Incoming updatedAt is later?"}
+    Newer -- No --> Conflict["Conflict: return existing version"]
+    Newer -- Yes --> Rules
+    Rules -- No --> Rejected
+    Rules -- Yes --> Accepted["Accepted: save version and append journal revision"]
+```
+
+Other rules include permanent tombstones, immutable `createdAt`, and known
+wallet/category references for transaction upserts. A conflict or rejection
+does not create a journal revision. Retrying an accepted or conflicting
+operation with the same ID and payload returns its saved result instead of
+applying it again.
+
 The paging fields describe where a client is in that feed:
 
 - `cursor` is the durable checkpoint: all journal changes through this revision
@@ -196,6 +256,20 @@ meaning. To request the next page, send both returned tokens unchanged:
 If another device commits revision 26 after the watermark was set, that change
 is not lost or added midway through these pages. A later sync from cursor 25
 will return revision 26.
+
+```mermaid
+flowchart LR
+    Start["Start pull<br/>cursor: 0<br/>watermark: 25"]
+    P1["Page 1: revisions 1-10<br/>cursor: 0<br/>continue after 10"]
+    P2["Page 2: revisions 11-20<br/>cursor: 0<br/>continue after 20"]
+    P3["Page 3: revisions 21-25<br/>cursor: 25<br/>no continuation"]
+    Next["Later sync from cursor 25<br/>can return revision 26"]
+    Start --> P1 --> P2 --> P3 --> Next
+```
+
+Even if revision 26 is written while these pages are being read, the current
+pull stops at its original watermark of 25. The cursor advances only when the
+last page through that watermark is applied.
 
 ## Persistence and behavior
 

@@ -34,6 +34,12 @@ type DynamoDBClient interface {
 	ScanItems(ctx context.Context, table string, filterExpression string, expressionValues map[string]any, out any) error
 }
 
+// ConsistentReader provides strongly consistent reads for sync state and journals.
+type ConsistentReader interface {
+	GetItemConsistent(ctx context.Context, table string, key map[string]any, out any) error
+	QueryItemsConsistent(ctx context.Context, table string, keyConditionExpression string, expressionValues map[string]any, limit int32, out any) (bool, error)
+}
+
 // WriteKind identifies the action performed by a WriteOp.
 type WriteKind int
 
@@ -177,14 +183,24 @@ func (d *DynamoDB) UpdateItem(ctx context.Context, table string, key map[string]
 // GetItem retrieves a single item from DynamoDB and unmarshals it into out.
 // The out parameter must be a pointer to the desired destination type.
 func (d *DynamoDB) GetItem(ctx context.Context, table string, key map[string]any, out any) error {
+	return d.getItem(ctx, table, key, out, false)
+}
+
+// GetItemConsistent retrieves a single item using a strongly consistent read.
+func (d *DynamoDB) GetItemConsistent(ctx context.Context, table string, key map[string]any, out any) error {
+	return d.getItem(ctx, table, key, out, true)
+}
+
+func (d *DynamoDB) getItem(ctx context.Context, table string, key map[string]any, out any, consistent bool) error {
 	attrKey, err := attributevalue.MarshalMap(key)
 	if err != nil {
 		return fmt.Errorf("marshal key: %w", err)
 	}
 
 	result, err := d.client.GetItem(ctx, &dynamodb.GetItemInput{
-		TableName: &table,
-		Key:       attrKey,
+		TableName:      &table,
+		Key:            attrKey,
+		ConsistentRead: aws.Bool(consistent),
 	})
 	if err != nil {
 		return fmt.Errorf("get item: %w", err)
@@ -199,6 +215,34 @@ func (d *DynamoDB) GetItem(ctx context.Context, table string, key map[string]any
 	}
 
 	return nil
+}
+
+// QueryItemsConsistent queries the base table with a strongly consistent read.
+// The return value indicates whether DynamoDB has another page.
+func (d *DynamoDB) QueryItemsConsistent(ctx context.Context, table string, keyConditionExpression string, expressionValues map[string]any, limit int32, out any) (bool, error) {
+	attrValues, err := marshalExpressionValues(expressionValues)
+	if err != nil {
+		return false, fmt.Errorf("marshal expression values: %w", err)
+	}
+
+	input := &dynamodb.QueryInput{
+		TableName:                 &table,
+		KeyConditionExpression:    &keyConditionExpression,
+		ExpressionAttributeValues: attrValues,
+		ConsistentRead:            aws.Bool(true),
+	}
+	if limit > 0 {
+		input.Limit = aws.Int32(limit)
+	}
+
+	result, err := d.client.Query(ctx, input)
+	if err != nil {
+		return false, fmt.Errorf("query items consistently: %w", err)
+	}
+	if err := attributevalue.UnmarshalListOfMaps(result.Items, out); err != nil {
+		return false, fmt.Errorf("unmarshal consistent query results: %w", err)
+	}
+	return len(result.LastEvaluatedKey) != 0, nil
 }
 
 // DeleteItem removes an item from the specified table by its key.

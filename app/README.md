@@ -2,6 +2,7 @@
 
 The `app` directory contains the Go module for Satang's application logic and data layer. It provides:
 - Domain packages (e.g. `transaction`, `wallet`, `category`), each containing its own model, repository, service, and (where applicable) schema.
+- The versioned sync contract and owner-scoped journal-backed persistence in `sync/`.
 - A DynamoDB client wrapper built on AWS SDK v2.
 - A generic base repository shared by domains.
 - AWS Lambda handler implementations.
@@ -26,6 +27,8 @@ app/
 ├── repository/             # Generic BaseRepository shared by domains
 ├── clients/                # AWS SDK client wrappers (DynamoDB)
 ├── lambda/<domain>/<op>/   # Lambda handler entry points (main.go) per operation
+├── lambda/sync/            # Single sync endpoint handler
+├── sync/                   # Sync protocol, service, DynamoDB repository, and contract
 ├── utils/                  # Helpers (API Gateway, dates, keys, constants)
 └── go.mod
 ```
@@ -93,12 +96,18 @@ Refer to each domain package for its specific key scheme.
 
 ### Clients (`clients/`)
 - `DynamoDBClient` interface (`PutItem`, `GetItem`, `DeleteItem`, `QueryItems`, `ScanItems`) with `NewDynamoDBClient` and `NewDynamoDBClientWithConfig` constructors.
+- Sync persistence uses the `ConsistentReader` extension and `TransactionalWriter` for strongly consistent journal reads and atomic writes.
 - Supports `.env` configuration and local endpoint override.
 
 ### AWS Lambda (`lambda/`)
-- One `main.go` per operation, grouped by domain (`lambda/<domain>/<operation>/`).
+- One `main.go` per operation, grouped by domain. A domain with a single operation may place `main.go` directly in `lambda/<domain>/`.
 - Handles API Gateway request/response marshaling and error handling.
 - Invalid input returns 400, missing resources return 404, and unexpected errors return 500. Retryable upstream HTTP statuses are preserved; AWS throttling errors return 429 and AWS request-timeout errors return 408. Network and context deadlines return 504.
+
+### Sync (`sync/`)
+- `POST /api/v1.0/sync` accepts authenticated, bounded batches for wallets, categories, and transactions.
+- The protocol, field mappings, timestamp rules, result statuses, pagination, and limits are specified in [sync/README.md](./sync/README.md).
+- Sync data uses a separate key namespace from existing endpoint data. Fresh-dataset rollout and indefinite journal/tombstone retention are documented with the contract.
 
 ### Utilities (`utils/`)
 - `api_gateway_helper.go`, `date_helper.go`, `dynamodb_key_helper.go`, `constants.go`.

@@ -52,6 +52,21 @@ func (service *service) Sync(ctx context.Context, ownerID string, request Reques
 		return Response{}, utils.ValidationError(errors.New("sync cursor is too large"))
 	}
 
+	// Normalize and deduplicate IDs before validating individual mutations.
+	operations := append([]Operation(nil), request.Operations...)
+	seenOperationIDs := make(map[string]struct{}, len(operations))
+	for index := range operations {
+		operationID, err := normalizeUUID(operations[index].OperationID)
+		if err != nil {
+			continue
+		}
+		if _, duplicate := seenOperationIDs[operationID]; duplicate {
+			return Response{}, utils.ValidationError(fmt.Errorf("duplicate operationId %q", operationID))
+		}
+		seenOperationIDs[operationID] = struct{}{}
+		operations[index].OperationID = operationID
+	}
+
 	initialRevision, err := service.repository.Revision(ctx, ownerID)
 	if err != nil {
 		return Response{}, fmt.Errorf("read current sync revision: %w", err)
@@ -86,16 +101,9 @@ func (service *service) Sync(ctx context.Context, ownerID string, request Reques
 		err      error
 	}
 	// Process dependencies first but retain original indexes for response ordering.
-	ordered := make([]indexedOperation, len(request.Operations))
-	seenOperationIDs := make(map[string]struct{}, len(request.Operations))
-	for index, operation := range request.Operations {
+	ordered := make([]indexedOperation, len(operations))
+	for index, operation := range operations {
 		prepared, err := prepareOperation(operation)
-		if err == nil {
-			if _, duplicate := seenOperationIDs[prepared.Operation.OperationID]; duplicate {
-				return Response{}, utils.ValidationError(fmt.Errorf("duplicate operationId %q", operation.OperationID))
-			}
-			seenOperationIDs[prepared.Operation.OperationID] = struct{}{}
-		}
 		ordered[index] = indexedOperation{
 			index:    index,
 			priority: entityPriority(operation.EntityType),
@@ -111,7 +119,7 @@ func (service *service) Sync(ctx context.Context, ownerID string, request Reques
 	for _, entry := range ordered {
 		if entry.err != nil {
 			// A bad mutation is reported independently so valid operations can proceed.
-			results[entry.index] = rejectedResult(request.Operations[entry.index], "invalid_mutation", entry.err.Error())
+			results[entry.index] = rejectedResult(operations[entry.index], "invalid_mutation", entry.err.Error())
 			continue
 		}
 		result, err := service.repository.Apply(ctx, ownerID, entry.prepared)
@@ -223,7 +231,9 @@ func prepareRecord(entityType EntityType, expectedID string, raw json.RawMessage
 			return nil, err
 		}
 		var record WalletRecord
-		if err := decodeStrict(raw, &record); err != nil {
+		if err := decodeStrict(raw, &record, []string{
+			"id", "name", "currency", "balance", "type", "isActive", "createdAt",
+		}); err != nil {
 			return nil, fmt.Errorf("invalid wallet record: %w", err)
 		}
 		if err := validateRecordID(record.ID, expectedID); err != nil {
@@ -256,7 +266,9 @@ func prepareRecord(entityType EntityType, expectedID string, raw json.RawMessage
 			return nil, err
 		}
 		var record CategoryRecord
-		if err := decodeStrict(raw, &record); err != nil {
+		if err := decodeStrict(raw, &record, []string{
+			"id", "name", "type", "isActive", "createdAt",
+		}); err != nil {
 			return nil, fmt.Errorf("invalid category record: %w", err)
 		}
 		if err := validateRecordID(record.ID, expectedID); err != nil {
@@ -283,7 +295,10 @@ func prepareRecord(entityType EntityType, expectedID string, raw json.RawMessage
 			return nil, err
 		}
 		var record TransactionRecord
-		if err := decodeStrict(raw, &record); err != nil {
+		if err := decodeStrict(raw, &record, []string{
+			"id", "walletId", "walletName", "type", "amount", "currency",
+			"categoryId", "categoryName", "description", "imageUrl", "date", "createdAt",
+		}); err != nil {
 			return nil, fmt.Errorf("invalid transaction record: %w", err)
 		}
 		if err := validateRecordID(record.ID, expectedID); err != nil {
@@ -319,7 +334,12 @@ func prepareRecord(entityType EntityType, expectedID string, raw json.RawMessage
 		if err != nil {
 			return nil, errors.New("transaction date must be RFC3339 or YYYY-MM-DD")
 		}
-		record.Date = transactionDate.UTC().Format(time.RFC3339Nano)
+		canonicalDate := transactionDate.UTC().Format(time.RFC3339Nano)
+		roundTrippedDate, err := utils.ParseDate(canonicalDate)
+		if err != nil || !roundTrippedDate.Equal(transactionDate.UTC()) {
+			return nil, errors.New("transaction date must be RFC3339 or YYYY-MM-DD")
+		}
+		record.Date = canonicalDate
 		if !validText(record.Currency, 16) {
 			return nil, errors.New("transaction currency must contain 1 to 16 characters")
 		}
@@ -358,7 +378,22 @@ func requireRecordFields(raw []byte, fields ...string) error {
 	return nil
 }
 
-func decodeStrict(raw []byte, target any) error {
+func decodeStrict(raw []byte, target any, allowedFields []string) error {
+	var fields map[string]json.RawMessage
+	fieldDecoder := json.NewDecoder(bytes.NewReader(raw))
+	if err := fieldDecoder.Decode(&fields); err != nil {
+		return err
+	}
+	allowed := make(map[string]struct{}, len(allowedFields))
+	for _, field := range allowedFields {
+		allowed[field] = struct{}{}
+	}
+	for field := range fields {
+		if _, ok := allowed[field]; !ok {
+			return fmt.Errorf("json: unknown field %q", field)
+		}
+	}
+
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(target); err != nil {

@@ -222,7 +222,7 @@ func TestApplyEqualTimestampReturnsAuthoritativeConflict(t *testing.T) {
 		ID:          testWalletID,
 		UpdatedAt:   currentTime.Format(time.RFC3339),
 		Record: json.RawMessage(`{"id":"` + testWalletID + `","name":"Client name","currency":"THB",` +
-			`"balance":10,"type":"DEBIT","isActive":true,"createdAt":"2026-07-01T04:00:00Z"}`),
+			`"balance":10,"type":"DEBIT","isActive":true,"createdAt":"2026-07-02T04:00:00Z"}`),
 	})
 	require.NoError(t, err)
 
@@ -263,6 +263,47 @@ func TestApplyTombstoneCannotBeRestored(t *testing.T) {
 	assert.Equal(t, StatusRejected, result.Status)
 	assert.Equal(t, "tombstone_permanent", result.Code)
 	assert.Empty(t, stub.writeBatches)
+}
+
+func TestApplyStaleOrEqualUpsertAgainstTombstoneReturnsConflict(t *testing.T) {
+	currentTime := time.Date(2026, 7, 12, 10, 15, 30, 0, time.UTC)
+	tests := []struct {
+		name      string
+		updatedAt string
+	}{
+		{name: "older", updatedAt: currentTime.Add(-time.Second).Format(time.RFC3339)},
+		{name: "equal", updatedAt: currentTime.Format(time.RFC3339)},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			ownerID := "owner-1"
+			pk, sk := utils.GetPartitionKey("USER", ownerID), entityKey(EntityWallet, testWalletID)
+			stub := newSyncDynamoStub()
+			stub.items[itemKey(pk, sk)] = syncItem{
+				PK: pk, SK: sk, OwnerID: ownerID, EntityType: EntityWallet, ID: testWalletID,
+				UpdatedAt: currentTime, Revision: 3, Deleted: true,
+			}
+			repository := &dynamoRepository{reader: stub, writer: stub, table: "items"}
+			operation, err := prepareOperation(Operation{
+				OperationID: "df120446-bf16-476e-bac1-3a59b622615f",
+				EntityType:  EntityWallet,
+				Action:      ActionUpsert,
+				ID:          testWalletID,
+				UpdatedAt:   test.updatedAt,
+				Record: json.RawMessage(`{"id":"` + testWalletID + `","name":"Daily","currency":"THB",` +
+					`"balance":10,"type":"DEBIT","isActive":true,"createdAt":"2026-07-01T04:00:00Z"}`),
+			})
+			require.NoError(t, err)
+
+			result, err := repository.Apply(context.Background(), ownerID, operation)
+			require.NoError(t, err)
+			assert.Equal(t, StatusConflict, result.Status)
+			assert.Equal(t, int64(3), result.Revision)
+			assert.True(t, result.Deleted)
+			require.Len(t, stub.writeBatches, 1)
+			require.Len(t, stub.writeBatches[0], 2)
+		})
+	}
 }
 
 func TestApplyCreatesPermanentTombstoneForUnknownID(t *testing.T) {
@@ -366,6 +407,52 @@ func TestApplyRejectsChangingCreatedAt(t *testing.T) {
 	assert.Empty(t, stub.writeBatches)
 }
 
+func TestApplyStaleOrEqualUpsertWithChangedCreatedAtReturnsConflict(t *testing.T) {
+	currentTime := time.Date(2026, 7, 12, 10, 15, 30, 0, time.UTC)
+	tests := []struct {
+		name      string
+		updatedAt string
+	}{
+		{name: "older", updatedAt: currentTime.Add(-time.Second).Format(time.RFC3339)},
+		{name: "equal", updatedAt: currentTime.Format(time.RFC3339)},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			ownerID := "owner-1"
+			pk, sk := utils.GetPartitionKey("USER", ownerID), entityKey(EntityWallet, testWalletID)
+			currentRecord, err := json.Marshal(WalletRecord{
+				ID: testWalletID, Name: "Server", Currency: "THB", Balance: 99,
+				Type: "DEBIT", IsActive: true, CreatedAt: "2026-07-01T04:00:00Z",
+			})
+			require.NoError(t, err)
+			stub := newSyncDynamoStub()
+			stub.items[itemKey(pk, sk)] = syncItem{
+				PK: pk, SK: sk, OwnerID: ownerID, EntityType: EntityWallet, ID: testWalletID,
+				UpdatedAt: currentTime, Revision: 7, Data: string(currentRecord),
+			}
+			repository := &dynamoRepository{reader: stub, writer: stub, table: "items"}
+			operation, err := prepareOperation(Operation{
+				OperationID: "df120446-bf16-476e-bac1-3a59b622615f",
+				EntityType:  EntityWallet,
+				Action:      ActionUpsert,
+				ID:          testWalletID,
+				UpdatedAt:   test.updatedAt,
+				Record: json.RawMessage(`{"id":"` + testWalletID + `","name":"Client","currency":"THB",` +
+					`"balance":10,"type":"DEBIT","isActive":true,"createdAt":"2026-07-02T04:00:00Z"}`),
+			})
+			require.NoError(t, err)
+
+			result, err := repository.Apply(context.Background(), ownerID, operation)
+			require.NoError(t, err)
+			assert.Equal(t, StatusConflict, result.Status)
+			assert.Equal(t, int64(7), result.Revision)
+			assert.Contains(t, string(result.Record), "Server")
+			require.Len(t, stub.writeBatches, 1)
+			require.Len(t, stub.writeBatches[0], 2)
+		})
+	}
+}
+
 func TestApplyRejectsInconsistentStoredEntityAndPropagatesReadErrors(t *testing.T) {
 	operation, err := prepareOperation(Operation{
 		OperationID: "df120446-bf16-476e-bac1-3a59b622615f",
@@ -439,7 +526,7 @@ func TestApplyRetriesTransactionalContentionAndReturnsTerminalErrors(t *testing.
 
 	t.Run("retry then succeed", func(t *testing.T) {
 		stub := newSyncDynamoStub()
-		stub.writeErrors = []error{&types.TransactionCanceledException{}, nil}
+		stub.writeErrors = []error{dynamoCanceled("ConditionalCheckFailed", "conditional race"), nil}
 		repository := &dynamoRepository{reader: stub, writer: stub, table: "items"}
 		result, err := repository.Apply(context.Background(), "owner-1", operation)
 		require.NoError(t, err)
@@ -449,12 +536,17 @@ func TestApplyRetriesTransactionalContentionAndReturnsTerminalErrors(t *testing.
 
 	t.Run("retry limit", func(t *testing.T) {
 		stub := newSyncDynamoStub()
-		for range maxWriteTries {
-			stub.writeErrors = append(stub.writeErrors, &types.TransactionCanceledException{})
+		for attempt := 0; attempt < maxWriteTries; attempt++ {
+			message := "transaction conflict"
+			if attempt == maxWriteTries-1 {
+				message = "last transaction conflict"
+			}
+			stub.writeErrors = append(stub.writeErrors, dynamoCanceled("TransactionConflict", message))
 		}
 		repository := &dynamoRepository{reader: stub, writer: stub, table: "items"}
 		_, err := repository.Apply(context.Background(), "owner-1", operation)
-		require.EqualError(t, err, "sync write contention exceeded retry limit")
+		require.ErrorContains(t, err, "sync write contention exceeded retry limit")
+		require.ErrorContains(t, err, "last transaction conflict")
 		assert.Len(t, stub.writeBatches, maxWriteTries)
 	})
 
@@ -491,12 +583,29 @@ func TestApplyRetriesConflictingReceiptWriteAndReportsReceiptFailure(t *testing.
 	t.Run("retry then report conflict", func(t *testing.T) {
 		stub := newSyncDynamoStub()
 		stub.items[itemKey(pk, sk)] = current
-		stub.writeErrors = []error{&types.TransactionCanceledException{}, nil}
+		stub.writeErrors = []error{dynamoCanceled("ConditionalCheckFailed", "conflict receipt race"), nil}
 		repository := &dynamoRepository{reader: stub, writer: stub, table: "items"}
 		result, err := repository.Apply(context.Background(), ownerID, operation)
 		require.NoError(t, err)
 		assert.Equal(t, StatusConflict, result.Status)
 		assert.Len(t, stub.writeBatches, 2)
+	})
+
+	t.Run("retry limit preserves last cause", func(t *testing.T) {
+		stub := newSyncDynamoStub()
+		stub.items[itemKey(pk, sk)] = current
+		for attempt := 0; attempt < maxWriteTries; attempt++ {
+			message := "conditional conflict"
+			if attempt == maxWriteTries-1 {
+				message = "last conflict receipt race"
+			}
+			stub.writeErrors = append(stub.writeErrors, dynamoCanceled("ConditionalCheckFailed", message))
+		}
+		repository := &dynamoRepository{reader: stub, writer: stub, table: "items"}
+		_, err := repository.Apply(context.Background(), ownerID, operation)
+		require.ErrorContains(t, err, "sync write contention exceeded retry limit")
+		require.ErrorContains(t, err, "last conflict receipt race")
+		assert.Len(t, stub.writeBatches, maxWriteTries)
 	})
 
 	t.Run("malformed conflict result", func(t *testing.T) {
@@ -509,6 +618,58 @@ func TestApplyRetriesConflictingReceiptWriteAndReportsReceiptFailure(t *testing.
 		require.ErrorContains(t, err, "marshal sync result receipt")
 		assert.Empty(t, stub.writeBatches)
 	})
+}
+
+func TestApplyClassifiesPermanentAndThrottledCancellationsOnBothWritePaths(t *testing.T) {
+	operation, err := prepareOperation(Operation{
+		OperationID: "df120446-bf16-476e-bac1-3a59b622615f",
+		EntityType:  EntityWallet,
+		Action:      ActionUpsert,
+		ID:          testWalletID,
+		UpdatedAt:   "2026-07-12T10:15:30Z",
+		Record: json.RawMessage(`{"id":"` + testWalletID + `","name":"Daily","currency":"THB",` +
+			`"balance":20,"type":"DEBIT","isActive":true,"createdAt":"2026-07-01T04:00:00Z"}`),
+	})
+	require.NoError(t, err)
+
+	tests := []struct {
+		name       string
+		conflict   bool
+		noReasons  bool
+		code       string
+		wantStatus int
+		message    string
+	}{
+		{name: "cancellation without reasons", noReasons: true, wantStatus: 500, message: "reason unavailable"},
+		{name: "accepted write validation failure", code: "ValidationError", wantStatus: 500, message: "invalid transaction expression"},
+		{name: "accepted write throttled", code: "ThrottlingError", wantStatus: 429, message: "write throughput exceeded"},
+		{name: "conflict receipt validation failure", conflict: true, code: "ValidationError", wantStatus: 500, message: "invalid transaction expression"},
+		{name: "conflict receipt throttled", conflict: true, code: "ProvisionedThroughputExceeded", wantStatus: 429, message: "write throughput exceeded"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			stub := newSyncDynamoStub()
+			canceled := dynamoCanceled(test.code, test.message)
+			if test.noReasons {
+				canceled.CancellationReasons = nil
+			}
+			stub.writeErrors = []error{canceled}
+			if test.conflict {
+				ownerID := "owner-1"
+				pk, sk := utils.GetPartitionKey("USER", ownerID), entityKey(EntityWallet, testWalletID)
+				stub.items[itemKey(pk, sk)] = syncItem{
+					PK: pk, SK: sk, OwnerID: ownerID, EntityType: EntityWallet, ID: testWalletID,
+					UpdatedAt: operation.UpdatedAt, Revision: 7, Data: string(operation.Record),
+				}
+			}
+			repository := &dynamoRepository{reader: stub, writer: stub, table: "items"}
+
+			_, err := repository.Apply(context.Background(), "owner-1", operation)
+			require.ErrorContains(t, err, test.message)
+			assert.Equal(t, test.wantStatus, utils.ErrorStatusCode(err))
+			assert.Len(t, stub.writeBatches, 1)
+		})
+	}
 }
 
 func TestApplyRejectsMalformedPreparedRecordsAndReceipts(t *testing.T) {
@@ -786,6 +947,15 @@ func TestChangesPreservesTombstonesWithoutRecord(t *testing.T) {
 }
 
 func itemKey(pk, sk string) string { return fmt.Sprintf("%s|%s", pk, sk) }
+
+func dynamoCanceled(code, message string) *types.TransactionCanceledException {
+	return &types.TransactionCanceledException{
+		Message: aws.String(message),
+		CancellationReasons: []types.CancellationReason{
+			{Code: aws.String(code)},
+		},
+	}
+}
 
 func TestFailedReferenceCheckReturnsPerOperationRejection(t *testing.T) {
 	stub := newSyncDynamoStub()

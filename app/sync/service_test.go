@@ -188,6 +188,34 @@ func TestSyncRejectsMalformedRecordWithoutBlockingOtherOperations(t *testing.T) 
 	require.Len(t, repository.applied, 1)
 }
 
+func TestSyncRejectsUnroundtrippableTransactionDateBeforeApplyingIt(t *testing.T) {
+	walletOperation := validWalletOperation(testWalletID, "df120446-bf16-476e-bac1-3a59b622615f")
+	transactionOperation := Operation{
+		OperationID: "45a1535d-f6e2-459b-818c-08c2395a78c0",
+		EntityType:  EntityTransaction,
+		Action:      ActionUpsert,
+		ID:          testTransactionID,
+		UpdatedAt:   "2026-07-12T10:15:30Z",
+		Record: json.RawMessage(`{"id":"` + testTransactionID + `","walletId":"` + testWalletID + `","walletName":"Daily",` +
+			`"type":"expense","amount":42,"currency":"THB","categoryId":"` + testCategoryID + `","categoryName":"Food",` +
+			`"date":"9999-12-31T23:00:00-01:00","createdAt":"2026-07-01T04:00:00Z"}`),
+	}
+	repository := &serviceRepositoryStub{}
+
+	response, err := NewService(repository).Sync(context.Background(), "owner-1", Request{
+		Version:    ProtocolVersion,
+		Operations: []Operation{walletOperation, transactionOperation},
+	})
+	require.NoError(t, err)
+	require.Len(t, response.Results, 2)
+	assert.Equal(t, StatusAccepted, response.Results[0].Status)
+	assert.Equal(t, StatusRejected, response.Results[1].Status)
+	assert.Equal(t, "invalid_mutation", response.Results[1].Code)
+	assert.Contains(t, response.Results[1].Message, "transaction date must be RFC3339 or YYYY-MM-DD")
+	require.Len(t, repository.applied, 1)
+	assert.Equal(t, testWalletID, repository.applied[0].Operation.ID)
+}
+
 func TestSyncPagesThroughFixedWatermark(t *testing.T) {
 	changes := make([]Change, 15)
 	for index := range changes {
@@ -329,6 +357,51 @@ func TestSyncRejectsDuplicateOperationIDs(t *testing.T) {
 	require.Error(t, err)
 	assert.Equal(t, 400, utils.ErrorStatusCode(err))
 	assert.Contains(t, err.Error(), "duplicate operationId")
+	assert.Empty(t, repository.applied)
+}
+
+func TestSyncRejectsDuplicateOperationIDsRegardlessOfMutationValidation(t *testing.T) {
+	operationID := "df120446-bf16-476e-bac1-3a59b622615f"
+	valid := validWalletOperation(testWalletID, operationID)
+	malformed := validWalletOperation("fd610d5b-e4ee-45af-bbb9-2e371b0f8ab9", strings.ToUpper(operationID))
+	malformed.Record = json.RawMessage(`{"id":"fd610d5b-e4ee-45af-bbb9-2e371b0f8ab9","name":"Incomplete"}`)
+	tests := []struct {
+		name       string
+		operations []Operation
+	}{
+		{name: "malformed operation first", operations: []Operation{malformed, valid}},
+		{name: "malformed operation second", operations: []Operation{valid, malformed}},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			repository := &serviceRepositoryStub{}
+			_, err := NewService(repository).Sync(context.Background(), "owner-1", Request{
+				Version:    ProtocolVersion,
+				Operations: test.operations,
+			})
+			require.Error(t, err)
+			assert.Equal(t, 400, utils.ErrorStatusCode(err))
+			assert.Contains(t, err.Error(), "duplicate operationId")
+			assert.Empty(t, repository.applied)
+			assert.Zero(t, repository.revisionCalls)
+		})
+	}
+}
+
+func TestSyncNormalizesOperationIDEvenWhenMutationIsInvalid(t *testing.T) {
+	operationID := "DF120446-BF16-476E-BAC1-3A59B622615F"
+	operation := validWalletOperation(testWalletID, operationID)
+	operation.Record = json.RawMessage(`{"id":"` + testWalletID + `","name":"Incomplete"}`)
+	repository := &serviceRepositoryStub{}
+
+	response, err := NewService(repository).Sync(context.Background(), "owner-1", Request{
+		Version:    ProtocolVersion,
+		Operations: []Operation{operation},
+	})
+	require.NoError(t, err)
+	require.Len(t, response.Results, 1)
+	assert.Equal(t, strings.ToLower(operationID), response.Results[0].OperationID)
+	assert.Equal(t, StatusRejected, response.Results[0].Status)
 	assert.Empty(t, repository.applied)
 }
 
@@ -604,6 +677,45 @@ func TestPrepareRecordRejectsNonUTCTransactionCreatedAt(t *testing.T) {
 	require.EqualError(t, err, "createdAt must be an RFC3339 UTC timestamp")
 }
 
+func TestPrepareRecordTransactionDateMustRoundTripAfterUTCNormalization(t *testing.T) {
+	tests := []struct {
+		name        string
+		date        string
+		wantErr     string
+		wantDateUTC string
+	}{
+		{
+			name:    "offset normalization exceeds supported year",
+			date:    "9999-12-31T23:00:00-01:00",
+			wantErr: "transaction date must be RFC3339 or YYYY-MM-DD",
+		},
+		{
+			name:        "same wall time in UTC",
+			date:        "9999-12-31T23:00:00Z",
+			wantDateUTC: "9999-12-31T23:00:00Z",
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			payload := marshalTestRecord(t, transactionRecordFields(
+				testWalletID, testCategoryID, "EXPENSE", 10, "THB", test.date,
+			))
+			prepared, err := prepareRecord(EntityTransaction, testTransactionID, payload)
+			if test.wantErr != "" {
+				require.EqualError(t, err, test.wantErr)
+				return
+			}
+
+			require.NoError(t, err)
+			var normalized TransactionRecord
+			require.NoError(t, json.Unmarshal(prepared, &normalized))
+			assert.Equal(t, test.wantDateUTC, normalized.Date)
+			_, err = utils.ParseDate(normalized.Date)
+			require.NoError(t, err)
+		})
+	}
+}
+
 func TestPrepareRecordRejectsInvalidRecordShapeAndID(t *testing.T) {
 	tests := []struct {
 		name      string
@@ -643,9 +755,77 @@ func TestPrepareRecordRejectsInvalidRecordShapeAndID(t *testing.T) {
 	}
 }
 
+func TestPrepareRecordRejectsCaseVariantWireFields(t *testing.T) {
+	tests := []struct {
+		name       string
+		entityType EntityType
+		id         string
+		record     map[string]any
+		wantError  string
+	}{
+		{
+			name:       "wallet isActive",
+			entityType: EntityWallet,
+			id:         testWalletID,
+			record: func() map[string]any {
+				record := walletRecordFields("Daily", "THB", "DEBIT")
+				record["IsActive"] = false
+				return record
+			}(),
+			wantError: `invalid wallet record: json: unknown field "IsActive"`,
+		},
+		{
+			name:       "category isActive",
+			entityType: EntityCategory,
+			id:         testCategoryID,
+			record: func() map[string]any {
+				record := categoryRecordFields("Food", "EXPENSE")
+				record["IsActive"] = false
+				return record
+			}(),
+			wantError: `invalid category record: json: unknown field "IsActive"`,
+		},
+		{
+			name:       "transaction walletName",
+			entityType: EntityTransaction,
+			id:         testTransactionID,
+			record: func() map[string]any {
+				record := transactionRecordFields(testWalletID, testCategoryID, "EXPENSE", 10, "THB", "2026-07-12")
+				record["WalletName"] = "Override"
+				return record
+			}(),
+			wantError: `invalid transaction record: json: unknown field "WalletName"`,
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			_, err := prepareRecord(test.entityType, test.id, marshalTestRecord(t, test.record))
+			require.EqualError(t, err, test.wantError)
+		})
+	}
+}
+
+func TestPrepareRecordAcceptsCanonicalFalseIsActive(t *testing.T) {
+	walletFields := walletRecordFields("Daily", "THB", "DEBIT")
+	walletFields["isActive"] = false
+	preparedWallet, err := prepareRecord(EntityWallet, testWalletID, marshalTestRecord(t, walletFields))
+	require.NoError(t, err)
+	var wallet WalletRecord
+	require.NoError(t, json.Unmarshal(preparedWallet, &wallet))
+	assert.False(t, wallet.IsActive)
+
+	categoryFields := categoryRecordFields("Food", "EXPENSE")
+	categoryFields["isActive"] = false
+	preparedCategory, err := prepareRecord(EntityCategory, testCategoryID, marshalTestRecord(t, categoryFields))
+	require.NoError(t, err)
+	var category CategoryRecord
+	require.NoError(t, json.Unmarshal(preparedCategory, &category))
+	assert.False(t, category.IsActive)
+}
+
 func TestDecodeStrictRejectsTrailingJSON(t *testing.T) {
 	var decoded map[string]any
-	err := decodeStrict([]byte(`{} {}`), &decoded)
+	err := decodeStrict([]byte(`{} {}`), &decoded, nil)
 	require.EqualError(t, err, "record contains trailing JSON")
 }
 

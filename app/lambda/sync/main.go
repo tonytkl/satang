@@ -79,7 +79,12 @@ func (handler *syncLambda) Handle(ctx context.Context, request events.APIGateway
 	}
 	response, err := handler.service.Sync(ctx, identity.ID, payload)
 	if err != nil {
-		return utils.JsonResponse(utils.ErrorStatusCode(err), errorResponse{Message: utils.ErrorMessage(err)})
+		status := utils.ErrorStatusCode(err)
+		message := "Failed to synchronize data"
+		if status == http.StatusBadRequest {
+			message = utils.ErrorMessage(err)
+		}
+		return utils.JsonResponse(status, errorResponse{Message: message})
 	}
 	return utils.JsonResponse(http.StatusOK, response)
 }

@@ -53,7 +53,9 @@ Category records contain `id`, `name`, `type` (`INCOME`, `EXPENSE`, or
 `id`, `walletId`, `walletName`, `type`, finite non-zero `amount`, `currency`,
 `categoryId`, `categoryName`, `date`, optional `description` and `imageUrl`,
 and UTC `createdAt`. Both stored-name fields are required (they may be empty).
-Transaction `date` accepts RFC3339 or `YYYY-MM-DD`.
+Transaction `date` accepts RFC3339 or `YYYY-MM-DD`. RFC3339 values are
+normalized to UTC and rejected if that canonical value cannot be parsed back
+(for example, an offset that normalizes into year 10000).
 Wallet and category names must be non-empty and at most 256 characters;
 non-empty transaction stored names are limited to 256 characters. Currencies
 are non-empty and at most 16 characters.

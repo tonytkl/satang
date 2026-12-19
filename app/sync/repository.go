@@ -177,6 +177,7 @@ func (repository *dynamoRepository) Apply(ctx context.Context, ownerID string, o
 	if err != nil {
 		return MutationResult{}, fmt.Errorf("fingerprint sync operation: %w", err)
 	}
+	var lastRetryError error
 	for attempt := 0; attempt < maxWriteTries; attempt++ {
 		receipt, err := repository.getReceipt(ctx, ownerID, operation.Operation.OperationID)
 		if err == nil {
@@ -198,10 +199,10 @@ func (repository *dynamoRepository) Apply(ctx context.Context, ownerID string, o
 		if err != nil && !errors.Is(err, clients.ErrItemNotFound) {
 			return MutationResult{}, err
 		}
-		if hasCurrent && current.Deleted && operation.Operation.Action == ActionUpsert {
-			return rejectedResult(operation.Operation, "tombstone_permanent", "deleted records cannot be restored"), nil
-		}
-		if hasCurrent && !current.Deleted && operation.Operation.Action == ActionUpsert {
+		if hasCurrent && operation.Operation.Action == ActionUpsert && operation.UpdatedAt.After(current.UpdatedAt) {
+			if current.Deleted {
+				return rejectedResult(operation.Operation, "tombstone_permanent", "deleted records cannot be restored"), nil
+			}
 			if err := checkCreatedAt(current, operation.Record); err != nil {
 				return rejectedResult(operation.Operation, "created_at_immutable", err.Error()), nil
 			}
@@ -213,10 +214,15 @@ func (repository *dynamoRepository) Apply(ctx context.Context, ownerID string, o
 			if err == nil {
 				return result, nil
 			}
-			if !isRetryableCondition(err) {
-				return MutationResult{}, err
+			switch classifyTransactionCancellation(err) {
+			case cancellationRetryable:
+				lastRetryError = err
+				continue
+			case cancellationThrottled:
+				return MutationResult{}, transactionThrottleError{cause: fmt.Errorf("write sync conflict receipt: %w", err)}
+			default:
+				return MutationResult{}, fmt.Errorf("write sync conflict receipt: %w", err)
 			}
-			continue
 		}
 
 		revision, err := repository.Revision(ctx, ownerID)
@@ -292,11 +298,17 @@ func (repository *dynamoRepository) Apply(ctx context.Context, ownerID string, o
 			}
 			return rejectedResult(operation.Operation, "unknown_reference", field+" does not reference a synchronized wallet or category for this account"), nil
 		}
-		if !isRetryableCondition(err) {
+		switch classifyTransactionCancellation(err) {
+		case cancellationRetryable:
+			lastRetryError = err
+			continue
+		case cancellationThrottled:
+			return MutationResult{}, transactionThrottleError{cause: fmt.Errorf("commit sync operation: %w", err)}
+		default:
 			return MutationResult{}, fmt.Errorf("commit sync operation: %w", err)
 		}
 	}
-	return MutationResult{}, errors.New("sync write contention exceeded retry limit")
+	return MutationResult{}, fmt.Errorf("sync write contention exceeded retry limit: %w", lastRetryError)
 }
 
 func (repository *dynamoRepository) getEntity(ctx context.Context, ownerID string, entityType EntityType, id string) (syncItem, error) {
@@ -518,9 +530,59 @@ func failedReferenceCheck(err error, walletIndex, categoryIndex int) (bool, bool
 	return false, false
 }
 
-func isRetryableCondition(err error) bool {
+type transactionCancellationClass uint8
+
+const (
+	cancellationPermanent transactionCancellationClass = iota
+	cancellationRetryable
+	cancellationThrottled
+)
+
+func classifyTransactionCancellation(err error) transactionCancellationClass {
 	var canceled *types.TransactionCanceledException
-	return errors.As(err, &canceled)
+	if !errors.As(err, &canceled) {
+		return cancellationPermanent
+	}
+
+	retryable := false
+	throttled := false
+	for _, reason := range canceled.CancellationReasons {
+		if reason.Code == nil {
+			continue
+		}
+		switch *reason.Code {
+		case "None":
+		case "ConditionalCheckFailed", "TransactionConflict":
+			retryable = true
+		case "ThrottlingError", "ProvisionedThroughputExceeded":
+			throttled = true
+		default:
+			return cancellationPermanent
+		}
+	}
+	if throttled {
+		return cancellationThrottled
+	}
+	if retryable {
+		return cancellationRetryable
+	}
+	return cancellationPermanent
+}
+
+type transactionThrottleError struct {
+	cause error
+}
+
+func (err transactionThrottleError) Error() string {
+	return err.cause.Error()
+}
+
+func (err transactionThrottleError) Unwrap() error {
+	return err.cause
+}
+
+func (transactionThrottleError) ErrorCode() string {
+	return "ThrottlingException"
 }
 
 func entityKey(entityType EntityType, id string) string {

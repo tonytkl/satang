@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 	"testing"
@@ -12,6 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	syncdomain "github.com/tonytkl/satang/sync"
+	"github.com/tonytkl/satang/utils"
 )
 
 type syncServiceStub struct {
@@ -79,4 +81,53 @@ func TestHandleRejectsUnknownEnvelopeFields(t *testing.T) {
 	var payload errorResponse
 	require.NoError(t, json.Unmarshal([]byte(response.Body), &payload))
 	assert.Equal(t, "Invalid JSON payload", payload.Message)
+}
+
+func TestHandleSanitizesNonValidationServiceErrors(t *testing.T) {
+	tests := []struct {
+		name       string
+		err        error
+		wantStatus int
+		wantMsg    string
+	}{
+		{
+			name:       "repository failure",
+			err:        errors.New("read current sync revision: get sync revision: get item: internal details"),
+			wantStatus: http.StatusInternalServerError,
+			wantMsg:    "Failed to synchronize data",
+		},
+		{
+			name:       "timeout",
+			err:        context.DeadlineExceeded,
+			wantStatus: http.StatusGatewayTimeout,
+			wantMsg:    "Failed to synchronize data",
+		},
+		{
+			name:       "validation error",
+			err:        utils.ValidationError(errors.New("unsupported sync protocol version 2")),
+			wantStatus: http.StatusBadRequest,
+			wantMsg:    "unsupported sync protocol version 2",
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			handler := &syncLambda{service: &syncServiceStub{err: test.err}}
+			response, err := handler.Handle(context.Background(), events.APIGatewayV2HTTPRequest{
+				Body: `{"version":1,"operations":[]}`,
+				RequestContext: events.APIGatewayV2HTTPRequestContext{
+					Authorizer: &events.APIGatewayV2HTTPRequestContextAuthorizerDescription{
+						JWT: &events.APIGatewayV2HTTPRequestContextAuthorizerJWTDescription{
+							Claims: map[string]string{"sub": "authenticated-owner"},
+						},
+					},
+				},
+			})
+
+			require.NoError(t, err)
+			assert.Equal(t, test.wantStatus, response.StatusCode)
+			var payload errorResponse
+			require.NoError(t, json.Unmarshal([]byte(response.Body), &payload))
+			assert.Equal(t, test.wantMsg, payload.Message)
+		})
+	}
 }

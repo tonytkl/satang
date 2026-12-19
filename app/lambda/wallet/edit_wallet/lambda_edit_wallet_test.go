@@ -49,7 +49,7 @@ func TestHandle_EmptyUpdate(t *testing.T) {
 	assertErrorMessage(t, response, "Update payload is required")
 }
 
-func (service *mockWalletService) CreateWallet(context.Context, string, string, string, float64, string) (wallet.Wallet, error) {
+func (service *mockWalletService) CreateWallet(context.Context, string, string, string, string) (wallet.Wallet, error) {
 	return wallet.Wallet{}, nil
 }
 
@@ -179,6 +179,6 @@ func assertErrorMessage(t *testing.T, response events.APIGatewayV2HTTPResponse, 
 	assert.Equal(t, expected, result.Message)
 }
 
-func (m *mockWalletService) PrepareCreateWallet(ownerID string, name string, currency string, balance float64, walletType string) (wallet.Wallet, clients.WriteOp, error) {
+func (m *mockWalletService) PrepareCreateWallet(ownerID string, name string, currency string, walletType string) (wallet.Wallet, clients.WriteOp, error) {
 	return wallet.Wallet{}, clients.WriteOp{}, nil
 }

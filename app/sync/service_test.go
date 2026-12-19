@@ -28,7 +28,7 @@ func validWalletOperation(id, operationID string) Operation {
 		ID:          id,
 		UpdatedAt:   "2026-07-12T10:15:30Z",
 		Record: json.RawMessage(`{"id":"` + id + `","name":"Daily","currency":"THB",` +
-			`"balance":500,"type":"DEBIT","isActive":true,"createdAt":"2026-07-01T04:00:00Z"}`),
+			`"type":"DEBIT","isActive":true,"createdAt":"2026-07-01T04:00:00Z"}`),
 	}
 }
 
@@ -116,7 +116,7 @@ func TestSyncOrdersDependenciesAndKeepsResultOrder(t *testing.T) {
 				ID:          testWalletID,
 				UpdatedAt:   "2026-07-12T10:15:31Z",
 				Record: json.RawMessage(`{"id":"` + testWalletID + `","name":"Daily","currency":"THB",` +
-					`"balance":0,"type":"debit","isActive":false,"createdAt":"2026-07-01T04:00:00Z"}`),
+					`"type":"debit","isActive":false,"createdAt":"2026-07-01T04:00:00Z"}`),
 			},
 			{
 				OperationID: "02b6fb3a-e677-49fb-9d54-70b4f5518c9a",
@@ -157,7 +157,7 @@ func TestSyncRejectsMalformedRecordWithoutBlockingOtherOperations(t *testing.T) 
 				ID:          testWalletID,
 				UpdatedAt:   "2026-07-12T10:15:30+07:00",
 				Record: json.RawMessage(`{"id":"` + testWalletID + `","name":"Daily","currency":"THB",` +
-					`"balance":500,"type":"DEBIT","isActive":true,"createdAt":"2026-07-01T04:00:00Z"}`),
+					`"type":"DEBIT","isActive":true,"createdAt":"2026-07-01T04:00:00Z"}`),
 			},
 			{
 				OperationID: "45a1535d-f6e2-459b-818c-08c2395a78c0",
@@ -165,7 +165,7 @@ func TestSyncRejectsMalformedRecordWithoutBlockingOtherOperations(t *testing.T) 
 				Action:      ActionUpsert,
 				ID:          "fd610d5b-e4ee-45af-bbb9-2e371b0f8ab9",
 				UpdatedAt:   "2026-07-12T10:15:31Z",
-				Record:      json.RawMessage(`{"id":"fd610d5b-e4ee-45af-bbb9-2e371b0f8ab9","name":"Missing balance","currency":"THB","type":"DEBIT","isActive":true,"createdAt":"2026-07-01T04:00:00Z"}`),
+				Record:      json.RawMessage(`{"id":"fd610d5b-e4ee-45af-bbb9-2e371b0f8ab9","name":"Daily","type":"DEBIT","isActive":true,"createdAt":"2026-07-01T04:00:00Z"}`),
 			},
 			{
 				OperationID: "02b6fb3a-e677-49fb-9d54-70b4f5518c9a",
@@ -174,7 +174,7 @@ func TestSyncRejectsMalformedRecordWithoutBlockingOtherOperations(t *testing.T) 
 				ID:          testWalletID,
 				UpdatedAt:   "2026-07-12T10:15:32Z",
 				Record: json.RawMessage(`{"id":"` + testWalletID + `","name":"Daily","currency":"THB",` +
-					`"balance":500,"type":"DEBIT","isActive":true,"createdAt":"2026-07-01T04:00:00Z"}`),
+					`"type":"DEBIT","isActive":true,"createdAt":"2026-07-01T04:00:00Z"}`),
 			},
 		},
 	})
@@ -736,7 +736,7 @@ func TestPrepareRecordRejectsInvalidRecordShapeAndID(t *testing.T) {
 			entity: EntityWallet,
 			id:     testWalletID,
 			raw: json.RawMessage(`{"id":"not-a-uuid","name":"Daily","currency":"THB",` +
-				`"balance":500,"type":"DEBIT","isActive":true,"createdAt":"2026-07-01T04:00:00Z"}`),
+				`"type":"DEBIT","isActive":true,"createdAt":"2026-07-01T04:00:00Z"}`),
 			wantError: "record id must be a UUID",
 		},
 		{
@@ -844,8 +844,8 @@ func TestPrepareOperationRequiresCompleteAndMatchingRecord(t *testing.T) {
 	}{
 		{
 			name:      "missing full-record field",
-			record:    `{"id":"` + testWalletID + `","name":"Daily","currency":"THB","type":"DEBIT","isActive":true,"createdAt":"2026-07-01T04:00:00Z"}`,
-			wantError: `record field "balance" is required`,
+			record:    `{"id":"` + testWalletID + `","name":"Daily","type":"DEBIT","isActive":true,"createdAt":"2026-07-01T04:00:00Z"}`,
+			wantError: `record field "currency" is required`,
 		},
 		{
 			name:      "record ID mismatch",
@@ -854,12 +854,12 @@ func TestPrepareOperationRequiresCompleteAndMatchingRecord(t *testing.T) {
 		},
 		{
 			name:      "unknown fields rejected",
-			record:    `{"id":"` + testWalletID + `","ownerId":"other","name":"Daily","currency":"THB","balance":1,"type":"DEBIT","isActive":true,"createdAt":"2026-07-01T04:00:00Z"}`,
-			wantError: `invalid wallet record: json: unknown field "ownerId"`,
+			record:    `{"id":"` + testWalletID + `","balance":1,"name":"Daily","currency":"THB","type":"DEBIT","isActive":true,"createdAt":"2026-07-01T04:00:00Z"}`,
+			wantError: `invalid wallet record: json: unknown field "balance"`,
 		},
 		{
 			name:      "createdAt must be UTC",
-			record:    `{"id":"` + testWalletID + `","name":"Daily","currency":"THB","balance":1,"type":"DEBIT","isActive":true,"createdAt":"2026-07-01T11:00:00+07:00"}`,
+			record:    `{"id":"` + testWalletID + `","name":"Daily","currency":"THB","type":"DEBIT","isActive":true,"createdAt":"2026-07-01T11:00:00+07:00"}`,
 			wantError: "createdAt must be an RFC3339 UTC timestamp",
 		},
 	}
@@ -887,7 +887,6 @@ func walletRecordFields(name, currency, walletType string) map[string]any {
 		"id":        testWalletID,
 		"name":      name,
 		"currency":  currency,
-		"balance":   500,
 		"type":      walletType,
 		"isActive":  true,
 		"createdAt": "2026-07-01T04:00:00Z",

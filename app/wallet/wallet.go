@@ -10,7 +10,7 @@ const (
 	WalletTypeInvestment WalletType = "INVESTMENT"
 )
 
-// Wallet represents a wallet holding a currency balance.
+// Wallet represents a wallet holding a currency.
 // DynamoDB keys:
 //
 //	PK = "USER#<OwnerID>"
@@ -22,7 +22,6 @@ type Wallet struct {
 	OwnerID   string     `dynamodbav:"OwnerID"`
 	Name      string     `dynamodbav:"Name"`
 	Currency  string     `dynamodbav:"Currency"`
-	Balance   float64    `dynamodbav:"Balance"`
 	Type      WalletType `dynamodbav:"Type"`
 	IsActive  bool       `dynamodbav:"IsActive"`
 	CreatedAt time.Time  `dynamodbav:"CreatedAt"`
@@ -38,7 +37,6 @@ func NewWallet(id string, ownerID string, name string, currency string, walletTy
 		OwnerID:   ownerID,
 		Name:      name,
 		Currency:  currency,
-		Balance:   0,
 		Type:      walletType,
 		IsActive:  true,
 		CreatedAt: now,

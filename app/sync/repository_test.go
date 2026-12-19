@@ -205,7 +205,7 @@ func TestApplyEqualTimestampReturnsAuthoritativeConflict(t *testing.T) {
 	pk, sk := utils.GetPartitionKey("USER", ownerID), entityKey(EntityWallet, testWalletID)
 	currentTime := time.Date(2026, 7, 12, 10, 15, 30, 0, time.UTC)
 	currentRecord, err := json.Marshal(WalletRecord{
-		ID: testWalletID, Name: "Server name", Currency: "THB", Balance: 99,
+		ID: testWalletID, Name: "Server name", Currency: "THB",
 		Type: "DEBIT", IsActive: true, CreatedAt: "2026-07-01T04:00:00Z",
 	})
 	require.NoError(t, err)
@@ -222,7 +222,7 @@ func TestApplyEqualTimestampReturnsAuthoritativeConflict(t *testing.T) {
 		ID:          testWalletID,
 		UpdatedAt:   currentTime.Format(time.RFC3339),
 		Record: json.RawMessage(`{"id":"` + testWalletID + `","name":"Client name","currency":"THB",` +
-			`"balance":10,"type":"DEBIT","isActive":true,"createdAt":"2026-07-02T04:00:00Z"}`),
+			`"type":"DEBIT","isActive":true,"createdAt":"2026-07-02T04:00:00Z"}`),
 	})
 	require.NoError(t, err)
 
@@ -254,7 +254,7 @@ func TestApplyTombstoneCannotBeRestored(t *testing.T) {
 		ID:          testWalletID,
 		UpdatedAt:   "2026-07-13T10:15:30Z",
 		Record: json.RawMessage(`{"id":"` + testWalletID + `","name":"Daily","currency":"THB",` +
-			`"balance":10,"type":"DEBIT","isActive":true,"createdAt":"2026-07-01T04:00:00Z"}`),
+			`"type":"DEBIT","isActive":true,"createdAt":"2026-07-01T04:00:00Z"}`),
 	})
 	require.NoError(t, err)
 
@@ -291,7 +291,7 @@ func TestApplyStaleOrEqualUpsertAgainstTombstoneReturnsConflict(t *testing.T) {
 				ID:          testWalletID,
 				UpdatedAt:   test.updatedAt,
 				Record: json.RawMessage(`{"id":"` + testWalletID + `","name":"Daily","currency":"THB",` +
-					`"balance":10,"type":"DEBIT","isActive":true,"createdAt":"2026-07-01T04:00:00Z"}`),
+					`"type":"DEBIT","isActive":true,"createdAt":"2026-07-01T04:00:00Z"}`),
 			})
 			require.NoError(t, err)
 
@@ -337,7 +337,7 @@ func TestApplyUpdatesExistingEntityAndRevisionConditionally(t *testing.T) {
 	ownerID := "owner-1"
 	pk, sk := utils.GetPartitionKey("USER", ownerID), entityKey(EntityWallet, testWalletID)
 	currentRecord, err := json.Marshal(WalletRecord{
-		ID: testWalletID, Name: "Daily", Currency: "THB", Balance: 10,
+		ID: testWalletID, Name: "Daily", Currency: "THB",
 		Type: "DEBIT", IsActive: true, CreatedAt: "2026-07-01T04:00:00Z",
 	})
 	require.NoError(t, err)
@@ -355,7 +355,7 @@ func TestApplyUpdatesExistingEntityAndRevisionConditionally(t *testing.T) {
 		ID:          testWalletID,
 		UpdatedAt:   "2026-07-12T10:15:30Z",
 		Record: json.RawMessage(`{"id":"` + testWalletID + `","name":"Updated","currency":"THB",` +
-			`"balance":20,"type":"DEBIT","isActive":false,"createdAt":"2026-07-01T04:00:00Z"}`),
+			`"type":"DEBIT","isActive":false,"createdAt":"2026-07-01T04:00:00Z"}`),
 	})
 	require.NoError(t, err)
 
@@ -379,7 +379,7 @@ func TestApplyRejectsChangingCreatedAt(t *testing.T) {
 	ownerID := "owner-1"
 	pk, sk := utils.GetPartitionKey("USER", ownerID), entityKey(EntityWallet, testWalletID)
 	currentRecord, err := json.Marshal(WalletRecord{
-		ID: testWalletID, Name: "Daily", Currency: "THB", Balance: 10,
+		ID: testWalletID, Name: "Daily", Currency: "THB",
 		Type: "DEBIT", IsActive: true, CreatedAt: "2026-07-01T04:00:00Z",
 	})
 	require.NoError(t, err)
@@ -396,7 +396,7 @@ func TestApplyRejectsChangingCreatedAt(t *testing.T) {
 		ID:          testWalletID,
 		UpdatedAt:   "2026-07-12T10:15:30Z",
 		Record: json.RawMessage(`{"id":"` + testWalletID + `","name":"Updated","currency":"THB",` +
-			`"balance":20,"type":"DEBIT","isActive":false,"createdAt":"2026-07-02T04:00:00Z"}`),
+			`"type":"DEBIT","isActive":false,"createdAt":"2026-07-02T04:00:00Z"}`),
 	})
 	require.NoError(t, err)
 
@@ -421,7 +421,7 @@ func TestApplyStaleOrEqualUpsertWithChangedCreatedAtReturnsConflict(t *testing.T
 			ownerID := "owner-1"
 			pk, sk := utils.GetPartitionKey("USER", ownerID), entityKey(EntityWallet, testWalletID)
 			currentRecord, err := json.Marshal(WalletRecord{
-				ID: testWalletID, Name: "Server", Currency: "THB", Balance: 99,
+				ID: testWalletID, Name: "Server", Currency: "THB",
 				Type: "DEBIT", IsActive: true, CreatedAt: "2026-07-01T04:00:00Z",
 			})
 			require.NoError(t, err)
@@ -438,7 +438,7 @@ func TestApplyStaleOrEqualUpsertWithChangedCreatedAtReturnsConflict(t *testing.T
 				ID:          testWalletID,
 				UpdatedAt:   test.updatedAt,
 				Record: json.RawMessage(`{"id":"` + testWalletID + `","name":"Client","currency":"THB",` +
-					`"balance":10,"type":"DEBIT","isActive":true,"createdAt":"2026-07-02T04:00:00Z"}`),
+					`"type":"DEBIT","isActive":true,"createdAt":"2026-07-02T04:00:00Z"}`),
 			})
 			require.NoError(t, err)
 
@@ -461,7 +461,7 @@ func TestApplyRejectsInconsistentStoredEntityAndPropagatesReadErrors(t *testing.
 		ID:          testWalletID,
 		UpdatedAt:   "2026-07-12T10:15:30Z",
 		Record: json.RawMessage(`{"id":"` + testWalletID + `","name":"Daily","currency":"THB",` +
-			`"balance":20,"type":"DEBIT","isActive":true,"createdAt":"2026-07-01T04:00:00Z"}`),
+			`"type":"DEBIT","isActive":true,"createdAt":"2026-07-01T04:00:00Z"}`),
 	})
 	require.NoError(t, err)
 	ownerID := "owner-1"
@@ -520,7 +520,7 @@ func TestApplyRetriesTransactionalContentionAndReturnsTerminalErrors(t *testing.
 		ID:          testWalletID,
 		UpdatedAt:   "2026-07-12T10:15:30Z",
 		Record: json.RawMessage(`{"id":"` + testWalletID + `","name":"Daily","currency":"THB",` +
-			`"balance":20,"type":"DEBIT","isActive":true,"createdAt":"2026-07-01T04:00:00Z"}`),
+			`"type":"DEBIT","isActive":true,"createdAt":"2026-07-01T04:00:00Z"}`),
 	})
 	require.NoError(t, err)
 
@@ -566,7 +566,7 @@ func TestApplyRetriesConflictingReceiptWriteAndReportsReceiptFailure(t *testing.
 	current := syncItem{
 		PK: pk, SK: sk, OwnerID: ownerID, EntityType: EntityWallet, ID: testWalletID,
 		UpdatedAt: time.Date(2026, 7, 12, 10, 15, 30, 0, time.UTC), Revision: 7,
-		Data: `{"id":"` + testWalletID + `","name":"Server","currency":"THB","balance":99,` +
+		Data: `{"id":"` + testWalletID + `","name":"Server","currency":"THB",` +
 			`"type":"DEBIT","isActive":true,"createdAt":"2026-07-01T04:00:00Z"}`,
 	}
 	operation, err := prepareOperation(Operation{
@@ -576,7 +576,7 @@ func TestApplyRetriesConflictingReceiptWriteAndReportsReceiptFailure(t *testing.
 		ID:          testWalletID,
 		UpdatedAt:   "2026-07-12T10:15:30Z",
 		Record: json.RawMessage(`{"id":"` + testWalletID + `","name":"Client","currency":"THB",` +
-			`"balance":10,"type":"DEBIT","isActive":true,"createdAt":"2026-07-01T04:00:00Z"}`),
+			`"type":"DEBIT","isActive":true,"createdAt":"2026-07-01T04:00:00Z"}`),
 	})
 	require.NoError(t, err)
 
@@ -628,7 +628,7 @@ func TestApplyClassifiesPermanentAndThrottledCancellationsOnBothWritePaths(t *te
 		ID:          testWalletID,
 		UpdatedAt:   "2026-07-12T10:15:30Z",
 		Record: json.RawMessage(`{"id":"` + testWalletID + `","name":"Daily","currency":"THB",` +
-			`"balance":20,"type":"DEBIT","isActive":true,"createdAt":"2026-07-01T04:00:00Z"}`),
+			`"type":"DEBIT","isActive":true,"createdAt":"2026-07-01T04:00:00Z"}`),
 	})
 	require.NoError(t, err)
 
@@ -735,7 +735,7 @@ func TestApplyRejectsMalformedPreparedRecordsAndReceipts(t *testing.T) {
 			ID:          testWalletID,
 			UpdatedAt:   "2026-07-12T10:15:30Z",
 			Record: json.RawMessage(`{"id":"` + testWalletID + `","name":"Daily","currency":"THB",` +
-				`"balance":20,"type":"DEBIT","isActive":true,"createdAt":"2026-07-01T04:00:00Z"}`),
+				`"type":"DEBIT","isActive":true,"createdAt":"2026-07-01T04:00:00Z"}`),
 		})
 		require.NoError(t, err)
 		fingerprint, err := operationFingerprint(operation)
@@ -804,7 +804,7 @@ func TestApplyReplaysReceiptOnlyForSameOperationPayload(t *testing.T) {
 		ID:          testWalletID,
 		UpdatedAt:   "2026-07-12T10:15:30Z",
 		Record: json.RawMessage(`{"id":"` + testWalletID + `","name":"Daily","currency":"THB",` +
-			`"balance":10,"type":"DEBIT","isActive":true,"createdAt":"2026-07-01T04:00:00Z"}`),
+			`"type":"DEBIT","isActive":true,"createdAt":"2026-07-01T04:00:00Z"}`),
 	})
 	require.NoError(t, err)
 	fingerprint, err := operationFingerprint(operation)

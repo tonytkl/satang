@@ -45,13 +45,12 @@ type Operation struct {
 }
 
 type WalletRecord struct {
-	ID        string  `json:"id"`
-	Name      string  `json:"name"`
-	Currency  string  `json:"currency"`
-	Balance   float64 `json:"balance"`
-	Type      string  `json:"type"`
-	IsActive  bool    `json:"isActive"`
-	CreatedAt string  `json:"createdAt"`
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	Currency  string `json:"currency"`
+	Type      string `json:"type"`
+	IsActive  bool   `json:"isActive"`
+	CreatedAt string `json:"createdAt"`
 }
 
 type CategoryRecord struct {

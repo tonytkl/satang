@@ -22,7 +22,6 @@ Deployment route and IAM configuration are maintained with infrastructure code.
         "id": "fd610d5b-e4ee-45af-bbb9-2e371b0f8ab8",
         "name": "Daily",
         "currency": "THB",
-        "balance": 500,
         "type": "DEBIT",
         "isActive": true,
         "createdAt": "2026-07-01T04:00:00Z"
@@ -46,8 +45,8 @@ RFC3339 `updatedAt` with a zero UTC offset. Upserts carry a complete `record`
 with no `ownerId` or `updatedAt`; the edit timestamp is the operation's
 `updatedAt`. `createdAt` is immutable after a record is first accepted.
 
-Wallet records contain `id`, `name`, `currency`, finite `balance`, `type`
-(`DEBIT`, `CREDIT`, or `INVESTMENT`), `isActive`, and UTC `createdAt`.
+Wallet records contain `id`, `name`, `currency`, `type` (`DEBIT`, `CREDIT`, or
+`INVESTMENT`), `isActive`, and UTC `createdAt`.
 Category records contain `id`, `name`, `type` (`INCOME`, `EXPENSE`, or
 `TRANSFER`), `isActive`, and UTC `createdAt`. Transaction records contain
 `id`, `walletId`, `walletName`, `type`, finite non-zero `amount`, `currency`,
@@ -90,7 +89,6 @@ carry its wallet/category IDs and stored names.
         "id": "fd610d5b-e4ee-45af-bbb9-2e371b0f8ab8",
         "name": "Daily",
         "currency": "THB",
-        "balance": 500,
         "type": "DEBIT",
         "isActive": true,
         "createdAt": "2026-07-01T04:00:00Z"

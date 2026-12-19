@@ -227,12 +227,12 @@ func prepareOperation(operation Operation) (PreparedOperation, error) {
 func prepareRecord(entityType EntityType, expectedID string, raw json.RawMessage) (json.RawMessage, error) {
 	switch entityType {
 	case EntityWallet:
-		if err := requireRecordFields(raw, "id", "name", "currency", "balance", "type", "isActive", "createdAt"); err != nil {
+		if err := requireRecordFields(raw, "id", "name", "currency", "type", "isActive", "createdAt"); err != nil {
 			return nil, err
 		}
 		var record WalletRecord
 		if err := decodeStrict(raw, &record, []string{
-			"id", "name", "currency", "balance", "type", "isActive", "createdAt",
+			"id", "name", "currency", "type", "isActive", "createdAt",
 		}); err != nil {
 			return nil, fmt.Errorf("invalid wallet record: %w", err)
 		}
@@ -245,9 +245,6 @@ func prepareRecord(entityType EntityType, expectedID string, raw json.RawMessage
 		}
 		if !validText(record.Currency, 16) {
 			return nil, errors.New("wallet currency must contain 1 to 16 characters")
-		}
-		if math.IsNaN(record.Balance) || math.IsInf(record.Balance, 0) {
-			return nil, errors.New("wallet balance must be finite")
 		}
 		record.Type = strings.ToUpper(strings.TrimSpace(record.Type))
 		if record.Type != string(wallet.WalletTypeDebit) &&

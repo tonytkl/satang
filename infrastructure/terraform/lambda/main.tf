@@ -4,6 +4,7 @@ resource "aws_lambda_function" "this" {
   runtime       = "provided.al2023"
   handler       = "bootstrap"
   filename      = var.artifact_path
+  timeout       = var.timeout
 
   source_code_hash = filebase64sha256(var.artifact_path)
 

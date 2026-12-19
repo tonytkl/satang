@@ -163,6 +163,18 @@ Routes are defined in `template.sam.yaml` under the `/api/v1.0` prefix. Example:
 curl -i "http://127.0.0.1:3000/api/v1.0/<resource>"
 ```
 
+For a first sync, send an empty version 1 batch:
+
+```bash
+curl -i -X POST "http://127.0.0.1:3000/api/v1.0/sync" \
+  -H "Content-Type: application/json" \
+  -d '{"version":1,"operations":[]}'
+```
+
+Local SAM uses `local-user` without authentication; AWS deployments require a
+Cognito ID token. See the [sync contract](./app/sync/README.md) for the full
+protocol and fresh-dataset rollout prerequisite.
+
 See `app/README.md` for how handlers map to domains.
 
 ### 4. Verify records directly in DynamoDB Local (optional)

@@ -100,7 +100,17 @@ locals {
     }
   }
 
-  api_routes = merge(local.transaction_routes, local.wallet_routes, local.category_routes)
+  sync_routes = {
+    sync = {
+      method                  = "POST"
+      path                    = "/api/v1.0/sync"
+      integration_uri         = module.lambdas["sync"].invoke_arn
+      lambda_function_name    = module.lambdas["sync"].function_name
+      permission_statement_id = "AllowExecutionFromAPIGatewaySync"
+    }
+  }
+
+  api_routes = merge(local.transaction_routes, local.wallet_routes, local.category_routes, local.sync_routes)
 }
 
 module "api_routes" {

@@ -76,8 +76,9 @@ All GSIs use `projection_type = "ALL"` with provisioned capacity `2/2`.
 - A shared Lambda execution role
 - `AWSLambdaBasicExecutionRole` managed policy attachment
 - Inline DynamoDB access policy with:
-	- `PutItem`, `GetItem`, `UpdateItem`, `DeleteItem`, `Query`
+	- `PutItem`, `GetItem`, `UpdateItem`, `DeleteItem`, `ConditionCheckItem`, `Query`
 	- Access to table ARN and all index ARNs
+	- Transactional writes use these permissions for their individual actions.
 
 ### Lambda and API Routing Pattern
 
@@ -90,6 +91,9 @@ All GSIs use `projection_type = "ALL"` with provisioned capacity `2/2`.
 	- Route (`<METHOD> <PATH>`) using the public request method
 	- Lambda invoke permission for API Gateway
 - The integration method is intentionally fixed to `POST` for Lambda-backed HTTP API routes, even when the public route is `GET`.
+- `POST /api/v1.0/sync` invokes `satang-sync` from `aws/lambda/sync.zip` with a
+  15-second timeout. It uses the same JWT authorizer as other non-local routes.
+  See the [sync contract](../app/sync/README.md) for request and response details.
 
 ### Adding a New Lambda Function
 

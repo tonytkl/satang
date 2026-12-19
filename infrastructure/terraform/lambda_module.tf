@@ -56,7 +56,14 @@ locals {
       artifact_path = "../../aws/lambda/edit_category.zip"
     }
   }
-  lambda_functions = merge(local.transaction_functions, local.wallet_functions, local.category_functions)
+  sync_functions = {
+    sync = {
+      function_name = "satang-sync"
+      artifact_path = "../../aws/lambda/sync.zip"
+      timeout       = 15
+    }
+  }
+  lambda_functions = merge(local.transaction_functions, local.wallet_functions, local.category_functions, local.sync_functions)
 }
 
 module "lambdas" {
@@ -68,6 +75,7 @@ module "lambdas" {
   environment     = var.environment
   function_name   = each.value.function_name
   artifact_path   = each.value.artifact_path
+  timeout         = try(each.value.timeout, 3)
 
   depends_on = [
     aws_iam_role_policy_attachment.lambda_basic_execution,

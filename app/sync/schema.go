@@ -93,7 +93,7 @@ type MutationResult struct {
 	Message     string          `json:"message,omitempty"`
 	UpdatedAt   *time.Time      `json:"updatedAt,omitempty"`
 	Revision    int64           `json:"revision,omitempty"`
-	Deleted     bool            `json:"deleted,omitempty"`
+	Deleted     bool            `json:"deleted"`
 	Record      json.RawMessage `json:"record,omitempty"`
 }
 

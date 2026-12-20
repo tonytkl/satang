@@ -144,6 +144,26 @@ func TestSyncOrdersDependenciesAndKeepsResultOrder(t *testing.T) {
 	assert.Contains(t, string(repository.applied[0].Record), `"type":"DEBIT"`)
 }
 
+func TestMutationResultAlwaysIncludesDeleted(t *testing.T) {
+	encoded, err := json.Marshal(MutationResult{
+		OperationID: "45a1535d-f6e2-459b-818c-08c2395a78c0",
+		EntityType:  EntityWallet,
+		ID:          testWalletID,
+		Status:      StatusAccepted,
+		UpdatedAt:   timePtr(time.Date(2026, 7, 12, 10, 15, 30, 0, time.UTC)),
+		Revision:    1,
+		Deleted:     false,
+		Record:      json.RawMessage(`{"id":"` + testWalletID + `"}`),
+	})
+
+	require.NoError(t, err)
+	assert.Contains(t, string(encoded), `"deleted":false`)
+}
+
+func timePtr(value time.Time) *time.Time {
+	return &value
+}
+
 func TestSyncRejectsMalformedRecordWithoutBlockingOtherOperations(t *testing.T) {
 	repository := &serviceRepositoryStub{}
 	service := NewService(repository)

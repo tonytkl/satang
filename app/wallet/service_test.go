@@ -55,7 +55,7 @@ func (m *mockWalletRepository) DeleteWallet(ctx context.Context, ownerID string,
 	return nil
 }
 
-func TestCreateWalletUsesDefaultCurrencyAndInitialBalance(t *testing.T) {
+func TestCreateWalletUsesDefaultCurrency(t *testing.T) {
 	repo := &mockWalletRepository{
 		createWalletFn: func(ctx context.Context, wallet Wallet) error {
 			require.NotEmpty(t, wallet.ID)
@@ -63,24 +63,22 @@ func TestCreateWalletUsesDefaultCurrencyAndInitialBalance(t *testing.T) {
 			assert.Equal(t, "Primary Wallet", wallet.Name)
 			assert.Equal(t, "THB", wallet.Currency)
 			assert.Equal(t, WalletTypeDebit, wallet.Type)
-			assert.Equal(t, 250.0, wallet.Balance)
 			return nil
 		},
 	}
 
 	service := NewService(repo)
-	got, err := service.CreateWallet(context.Background(), "user-1", "Primary Wallet", "", 250.0, "debit")
+	got, err := service.CreateWallet(context.Background(), "user-1", "Primary Wallet", "", "debit")
 	require.NoError(t, err)
 	assert.Equal(t, "Primary Wallet", got.Name)
 	assert.Equal(t, "THB", got.Currency)
 	assert.Equal(t, WalletTypeDebit, got.Type)
-	assert.Equal(t, 250.0, got.Balance)
 }
 
 func TestCreateWalletInvalidTypeReturnsError(t *testing.T) {
 	service := NewService(&mockWalletRepository{})
 
-	_, err := service.CreateWallet(context.Background(), "user-1", "Primary Wallet", "USD", 50.0, "invalid")
+	_, err := service.CreateWallet(context.Background(), "user-1", "Primary Wallet", "USD", "invalid")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "Invalid wallet type")
 }
@@ -95,7 +93,7 @@ func TestCreateWalletRejectsEmptyOwnerID(t *testing.T) {
 	}
 
 	service := NewService(repo)
-	_, err := service.CreateWallet(context.Background(), "", "Primary Wallet", "USD", 50.0, "debit")
+	_, err := service.CreateWallet(context.Background(), "", "Primary Wallet", "USD", "debit")
 
 	require.Error(t, err)
 	assert.Equal(t, "owner ID is required", err.Error())
@@ -190,13 +188,6 @@ func TestEditWalletRejectsProtectedFields(t *testing.T) {
 				"Currency": "USD",
 			},
 			expectedError: "Currency is not updateable",
-		},
-		{
-			name: "balance is not updateable",
-			changedFields: map[string]any{
-				"Balance": 100.0,
-			},
-			expectedError: "Balance is not updateable",
 		},
 	}
 
@@ -336,15 +327,14 @@ func TestPrepareCreateWalletReturnsOpWithoutPersisting(t *testing.T) {
 		},
 	}
 
-	got, op, err := NewService(repo).PrepareCreateWallet("user-1", "Primary", "", 100, "debit")
+	got, op, err := NewService(repo).PrepareCreateWallet("user-1", "Primary", "", "debit")
 	require.NoError(t, err)
 	assert.Equal(t, "THB", got.Currency)
-	assert.Equal(t, 100.0, got.Balance)
 	assert.Equal(t, clients.WritePut, op.Kind)
 	assert.Equal(t, "wallets", op.Table)
 }
 
 func TestPrepareCreateWalletInvalidTypeReturnsError(t *testing.T) {
-	_, _, err := NewService(&mockWalletRepository{}).PrepareCreateWallet("user-1", "Primary", "", 0, "bad")
+	_, _, err := NewService(&mockWalletRepository{}).PrepareCreateWallet("user-1", "Primary", "", "bad")
 	require.Error(t, err)
 }

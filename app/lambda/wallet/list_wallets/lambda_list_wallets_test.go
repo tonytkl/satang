@@ -31,7 +31,7 @@ func TestListWalletsLambdaHandleServiceDeadline(t *testing.T) {
 	assert.Equal(t, http.StatusGatewayTimeout, response.StatusCode)
 }
 
-func (m *mockWalletService) CreateWallet(ctx context.Context, ownerID string, name string, currency string, balance float64, walletType string) (wallet.Wallet, error) {
+func (m *mockWalletService) CreateWallet(ctx context.Context, ownerID string, name string, currency string, walletType string) (wallet.Wallet, error) {
 	return wallet.Wallet{}, nil
 }
 
@@ -189,6 +189,6 @@ func TestListWalletsLambdaHandleInvalidCursor(t *testing.T) {
 
 var _ wallet.Service = (*mockWalletService)(nil)
 
-func (m *mockWalletService) PrepareCreateWallet(ownerID string, name string, currency string, balance float64, walletType string) (wallet.Wallet, clients.WriteOp, error) {
+func (m *mockWalletService) PrepareCreateWallet(ownerID string, name string, currency string, walletType string) (wallet.Wallet, clients.WriteOp, error) {
 	return wallet.Wallet{}, clients.WriteOp{}, nil
 }

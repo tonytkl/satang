@@ -10,9 +10,9 @@ import (
 )
 
 type Service interface {
-	CreateWallet(ctx context.Context, ownerID string, name string, currency string, balance float64, strWalletType string) (Wallet, error)
+	CreateWallet(ctx context.Context, ownerID string, name string, currency string, strWalletType string) (Wallet, error)
 	// PrepareCreateWallet validates and builds the wallet plus a write op, without persisting.
-	PrepareCreateWallet(ownerID string, name string, currency string, balance float64, strWalletType string) (Wallet, clients.WriteOp, error)
+	PrepareCreateWallet(ownerID string, name string, currency string, strWalletType string) (Wallet, clients.WriteOp, error)
 	ListWallets(ctx context.Context, ownerID string, cursor string, limit int32) ([]Wallet, string, error)
 	GetWallet(ctx context.Context, ownerID string, walletID string) (Wallet, error)
 	EditWallet(ctx context.Context, ownerID string, walletID string, changedFields map[string]any) (Wallet, error)
@@ -29,8 +29,8 @@ func NewService(repository Repository) Service {
 	}
 }
 
-func (service *service) CreateWallet(ctx context.Context, ownerID string, name string, currency string, balance float64, strWalletType string) (Wallet, error) {
-	wallet, err := service.buildWallet(ownerID, name, currency, balance, strWalletType)
+func (service *service) CreateWallet(ctx context.Context, ownerID string, name string, currency string, strWalletType string) (Wallet, error) {
+	wallet, err := service.buildWallet(ownerID, name, currency, strWalletType)
 	if err != nil {
 		return wallet, err
 	}
@@ -42,8 +42,8 @@ func (service *service) CreateWallet(ctx context.Context, ownerID string, name s
 	return wallet, nil
 }
 
-func (service *service) PrepareCreateWallet(ownerID string, name string, currency string, balance float64, strWalletType string) (Wallet, clients.WriteOp, error) {
-	wallet, err := service.buildWallet(ownerID, name, currency, balance, strWalletType)
+func (service *service) PrepareCreateWallet(ownerID string, name string, currency string, strWalletType string) (Wallet, clients.WriteOp, error) {
+	wallet, err := service.buildWallet(ownerID, name, currency, strWalletType)
 	if err != nil {
 		return wallet, clients.WriteOp{}, err
 	}
@@ -51,7 +51,7 @@ func (service *service) PrepareCreateWallet(ownerID string, name string, currenc
 	return wallet, service.repository.PrepareCreateWallet(&wallet), nil
 }
 
-func (service *service) buildWallet(ownerID string, name string, currency string, balance float64, strWalletType string) (Wallet, error) {
+func (service *service) buildWallet(ownerID string, name string, currency string, strWalletType string) (Wallet, error) {
 	var wallet Wallet
 
 	if ownerID == "" {
@@ -75,8 +75,6 @@ func (service *service) buildWallet(ownerID string, name string, currency string
 		currency,
 		walletType,
 	)
-	wallet.Balance = balance
-
 	return wallet, nil
 }
 
@@ -117,10 +115,6 @@ func (service *service) EditWallet(ctx context.Context, ownerID string, walletID
 
 	if _, ok := changedFields["Currency"]; ok {
 		return Wallet{}, errors.New("Currency is not updateable")
-	}
-
-	if _, ok := changedFields["Balance"]; ok {
-		return Wallet{}, errors.New("Balance is not updateable")
 	}
 
 	if typeValue, ok := changedFields["Type"]; ok {

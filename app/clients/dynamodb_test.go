@@ -56,6 +56,55 @@ func TestDynamoDBGetItemNotFound(t *testing.T) {
 	require.ErrorIs(t, err, ErrItemNotFound)
 }
 
+func TestDynamoDBGetItemConsistent(t *testing.T) {
+	client := newTestClient(t, func(t *testing.T, writer http.ResponseWriter, _ *http.Request, payload map[string]any) {
+		assert.Equal(t, true, payload["ConsistentRead"])
+		writeJSON(t, writer, map[string]any{
+			"Item": map[string]any{
+				"id":      map[string]any{"S": "txn-1"},
+				"user_id": map[string]any{"S": "user-1"},
+				"amount":  map[string]any{"N": "42"},
+			},
+		})
+	})
+
+	var got testTransaction
+	err := client.GetItemConsistent(context.Background(), "transactions", map[string]any{"id": "txn-1"}, &got)
+	require.NoError(t, err)
+	assert.Equal(t, "txn-1", got.ID)
+}
+
+func TestDynamoDBQueryItemsConsistent(t *testing.T) {
+	client := newTestClient(t, func(t *testing.T, writer http.ResponseWriter, _ *http.Request, payload map[string]any) {
+		assert.Equal(t, true, payload["ConsistentRead"])
+		assert.Equal(t, float64(10), payload["Limit"])
+		assert.Equal(t, "PK = :ownerPK AND SK BETWEEN :from AND :through", payload["KeyConditionExpression"])
+		writeJSON(t, writer, map[string]any{
+			"Items": []map[string]any{
+				{"id": map[string]any{"S": "txn-1"}, "user_id": map[string]any{"S": "user-1"}, "amount": map[string]any{"N": "42"}},
+			},
+			"LastEvaluatedKey": map[string]any{
+				"PK": map[string]any{"S": "USER#user-1"},
+				"SK": map[string]any{"S": "SYNC#CHANGE#00000000000000000011"},
+			},
+		})
+	})
+
+	var got []testTransaction
+	more, err := client.QueryItemsConsistent(
+		context.Background(),
+		"transactions",
+		"PK = :ownerPK AND SK BETWEEN :from AND :through",
+		map[string]any{":ownerPK": "USER#user-1", ":from": "SYNC#CHANGE#1", ":through": "SYNC#CHANGE#10"},
+		10,
+		&got,
+	)
+	require.NoError(t, err)
+	require.Len(t, got, 1)
+	assert.Equal(t, "txn-1", got[0].ID)
+	assert.True(t, more)
+}
+
 func TestDynamoDBTransactWrite(t *testing.T) {
 	client := newTestClient(t, func(t *testing.T, writer http.ResponseWriter, request *http.Request, payload map[string]any) {
 		assert.Equal(t, "DynamoDB_20120810.TransactWriteItems", request.Header.Get("X-Amz-Target"))

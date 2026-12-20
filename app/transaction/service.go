@@ -59,7 +59,7 @@ func buildTransaction(walletID string, walletName string, categoryID string, cat
 		date,
 		ownerID,
 	)
-	if err := validateTransaction(transaction); err != nil {
+	if err := ValidateTransaction(transaction); err != nil {
 		return nil, utils.ValidationError(err)
 	}
 	return transaction, nil
@@ -227,8 +227,8 @@ func getTransactionType(txType string) (TransactionType, error) {
 	return "", errors.New("Valid transactiontion type is required")
 }
 
-// validateTransaction ensures the required transaction fields are present.
-func validateTransaction(transaction *Transaction) error {
+// ValidateTransaction ensures the required transaction fields are present.
+func ValidateTransaction(transaction *Transaction) error {
 	if transaction == nil {
 		return errors.New("Transaction is required")
 	}

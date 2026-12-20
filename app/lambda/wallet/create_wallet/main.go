@@ -8,23 +8,20 @@ import (
 	"net/http"
 	"os"
 	"strings"
-	"time"
 
 	"github.com/aws/aws-lambda-go/events"
 	"github.com/aws/aws-lambda-go/lambda"
 	"github.com/tonytkl/satang/auth"
 	"github.com/tonytkl/satang/clients"
-	"github.com/tonytkl/satang/transaction"
 	"github.com/tonytkl/satang/user"
 	"github.com/tonytkl/satang/utils"
 	"github.com/tonytkl/satang/wallet"
 )
 
 type createWalletRequest struct {
-	Name       string  `json:"name"`
-	Currency   string  `json:"currency"`
-	Balance    float64 `json:"balance"`
-	WalletType string  `json:"walletType"`
+	Name       string `json:"name"`
+	Currency   string `json:"currency"`
+	WalletType string `json:"walletType"`
 }
 
 type errorResponse struct {
@@ -32,9 +29,8 @@ type errorResponse struct {
 }
 
 type createWalletLambda struct {
-	walletService      wallet.Service
-	transactionService transaction.Service
-	writer             clients.TransactionalWriter
+	walletService wallet.Service
+	writer        clients.TransactionalWriter
 }
 
 func main() {
@@ -50,11 +46,9 @@ func main() {
 	}
 
 	walletRepository := wallet.NewRepository(db, tableName)
-	transactionRepository := transaction.NewRepository(db, tableName)
-	transactionService := transaction.NewService(transactionRepository)
 	walletService := wallet.NewService(walletRepository)
 	profileService := user.NewService(user.NewRepository(db, tableName))
-	handler := &createWalletLambda{walletService: walletService, transactionService: transactionService, writer: db}
+	handler := &createWalletLambda{walletService: walletService, writer: db}
 
 	lambda.Start(auth.WithProfileSync(profileService, handler.Handle))
 }
@@ -79,37 +73,13 @@ func (handler *createWalletLambda) Handle(ctx context.Context, request events.AP
 		ownerID,
 		payload.Name,
 		payload.Currency,
-		payload.Balance,
 		payload.WalletType,
 	)
 	if err != nil {
 		return utils.JsonResponse(utils.ErrorStatusCode(err), errorResponse{Message: err.Error()})
 	}
 
-	ops := []clients.WriteOp{walletOp}
-
-	if payload.Balance != 0 {
-		_, transactionOp, err := handler.transactionService.PrepareCreateTransaction(
-			createdWallet.ID,
-			createdWallet.Name,
-			// TODO: Query actual category ID
-			"cat01",
-			"Initial balance",
-			"",
-			createdWallet.Currency,
-			"",
-			string(transaction.TransactionTypeIncome),
-			payload.Balance,
-			time.Now().UTC(),
-			ownerID,
-		)
-		if err != nil {
-			return utils.JsonResponse(utils.ErrorStatusCode(err), errorResponse{Message: err.Error()})
-		}
-		ops = append(ops, transactionOp)
-	}
-
-	if err := handler.writer.TransactWrite(ctx, ops...); err != nil {
+	if err := handler.writer.TransactWrite(ctx, walletOp); err != nil {
 		return utils.JsonResponse(utils.ErrorStatusCode(err), errorResponse{Message: err.Error()})
 	}
 

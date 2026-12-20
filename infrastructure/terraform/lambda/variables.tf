@@ -21,3 +21,9 @@ variable "table_name" {
   description = "DynamoDB table name exposed to Lambda"
   type        = string
 }
+
+variable "timeout" {
+  description = "Lambda timeout in seconds"
+  type        = number
+  default     = 3
+}

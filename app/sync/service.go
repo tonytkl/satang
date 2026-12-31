@@ -327,6 +327,10 @@ func prepareRecord(entityType EntityType, expectedID string, raw json.RawMessage
 			record.Type != string(transaction.TransactionTypeTransfer) {
 			return nil, errors.New("transaction type must be INCOME, EXPENSE, or TRANSFER")
 		}
+		record.Amount = transaction.NormalizeAmount(
+			transaction.TransactionType(record.Type),
+			record.Amount,
+		)
 		transactionDate, err := utils.ParseDate(record.Date)
 		if err != nil {
 			return nil, errors.New("transaction date must be RFC3339 or YYYY-MM-DD")

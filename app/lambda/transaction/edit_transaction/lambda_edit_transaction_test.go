@@ -93,11 +93,12 @@ func TestEditTransactionReturnsUpdatedTransaction(t *testing.T) {
 	txService := &editTransactionServiceStub{
 		existing: &transaction.Transaction{
 			ID: "tx-1", WalletID: "wallet-old", CategoryID: "category-old",
+			Type: transaction.TransactionTypeExpense, Amount: -5,
 		},
 		updated: &transaction.Transaction{
 			ID: "tx-1", WalletID: walletID, WalletName: "New wallet",
 			CategoryID: categoryID, CategoryName: "New category",
-			Type: transaction.TransactionTypeExpense, Amount: 10, Currency: "USD",
+			Type: transaction.TransactionTypeExpense, Amount: -10, Currency: "USD",
 			Date: date, OwnerID: "1", CreatedAt: date, UpdatedAt: date,
 		},
 	}
@@ -132,6 +133,7 @@ func TestEditTransactionReturnsUpdatedTransaction(t *testing.T) {
 	assert.Equal(t, categoryID, txService.editFields["CategoryID"])
 	assert.Equal(t, "New wallet", txService.editFields["WalletName"])
 	assert.Equal(t, "New category", txService.editFields["CategoryName"])
+	assert.Equal(t, -10.0, txService.editFields["Amount"])
 
 	var got transaction.TransactionRead
 	require.NoError(t, json.Unmarshal([]byte(response.Body), &got))
@@ -147,11 +149,12 @@ func TestEditTransactionAcceptsPartialPatch(t *testing.T) {
 	txService := &editTransactionServiceStub{
 		existing: &transaction.Transaction{
 			ID: "tx-1", WalletID: "wallet-existing", CategoryID: "category-existing",
+			Type: transaction.TransactionTypeExpense, Amount: -5,
 		},
 		updated: &transaction.Transaction{
 			ID: "tx-1", WalletID: "wallet-existing", WalletName: "Existing wallet",
 			CategoryID: "category-existing", CategoryName: "Existing category",
-			Type: transaction.TransactionTypeExpense, Amount: 20, Currency: "USD",
+			Type: transaction.TransactionTypeExpense, Amount: -20, Currency: "USD",
 			Date: date, OwnerID: "1", CreatedAt: date, UpdatedAt: date,
 		},
 	}
@@ -172,12 +175,44 @@ func TestEditTransactionAcceptsPartialPatch(t *testing.T) {
 	})
 	require.NoError(t, err)
 	assert.Equal(t, 200, response.StatusCode)
-	assert.Equal(t, map[string]any{"Amount": float64(20)}, txService.editFields)
+	assert.Equal(t, map[string]any{"Amount": float64(-20)}, txService.editFields)
 	assert.Zero(t, walletService.calls)
 	assert.Zero(t, categoryService.calls)
 	require.Len(t, writer.ops, 3)
 	assert.Equal(t, map[string]any{"PK": "USER#1", "SK": "WALLET#wallet-existing"}, writer.ops[0].Key)
 	assert.Equal(t, map[string]any{"PK": "USER#1", "SK": "CATEGORY#category-existing"}, writer.ops[1].Key)
+}
+
+func TestEditTransactionNormalizesAmountWhenChangingType(t *testing.T) {
+	date := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
+	txService := &editTransactionServiceStub{
+		existing: &transaction.Transaction{
+			ID: "tx-1", WalletID: "wallet-existing", CategoryID: "category-existing",
+			Type: transaction.TransactionTypeExpense, Amount: -20,
+		},
+		updated: &transaction.Transaction{
+			ID: "tx-1", WalletID: "wallet-existing", CategoryID: "category-existing",
+			Type: transaction.TransactionTypeIncome, Amount: 20, Currency: "USD",
+			Date: date, OwnerID: "1", CreatedAt: date, UpdatedAt: date,
+		},
+	}
+	handler := &editTransactionLambda{
+		txService:       txService,
+		walletService:   &walletLookupStub{},
+		categoryService: &categoryLookupStub{},
+		writer:          &transactionalWriterStub{},
+		tableName:       "transactions",
+	}
+
+	response, err := handler.Handle(context.Background(), events.APIGatewayV2HTTPRequest{
+		PathParameters: map[string]string{"transaction_id": "tx-1"},
+		Body:           `{"type":"income"}`,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, 200, response.StatusCode)
+	assert.Equal(t, map[string]any{
+		"Type": "income", "Amount": 20.0,
+	}, txService.editFields)
 }
 
 func TestEditTransactionLooksUpPresentReferenceIDs(t *testing.T) {

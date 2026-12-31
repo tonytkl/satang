@@ -153,6 +153,17 @@ func (handler *editTransactionLambda) Handle(ctx context.Context, request events
 	if walletChanged {
 		changedFields["WalletName"] = changedWallet.Name
 	}
+	if payload.Type != nil || payload.Amount != nil {
+		transactionType := existingTX.Type
+		amount := existingTX.Amount
+		if payload.Type != nil {
+			transactionType = transaction.TransactionType(strings.ToUpper(strings.TrimSpace(*payload.Type)))
+		}
+		if payload.Amount != nil {
+			amount = *payload.Amount
+		}
+		changedFields["Amount"] = transaction.NormalizeAmount(transactionType, amount)
+	}
 
 	transactionUpdate, err := handler.txService.PrepareEditTransaction(ownerID, txID, changedFields)
 	if err != nil {

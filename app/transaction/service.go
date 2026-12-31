@@ -207,6 +207,12 @@ func normalizeEditFields(changedFields map[string]any) (map[string]any, error) {
 		normalizedFields["Type"] = categoryType
 	}
 
+	transactionType, hasType := normalizedFields["Type"].(TransactionType)
+	amount, hasAmount := normalizedFields["Amount"].(float64)
+	if hasType && hasAmount {
+		normalizedFields["Amount"] = NormalizeAmount(transactionType, amount)
+	}
+
 	return normalizedFields, nil
 }
 

@@ -697,6 +697,19 @@ func TestPrepareRecordRejectsNonUTCTransactionCreatedAt(t *testing.T) {
 	require.EqualError(t, err, "createdAt must be an RFC3339 UTC timestamp")
 }
 
+func TestPrepareRecordNormalizesExpenseAmount(t *testing.T) {
+	record := transactionRecordFields(
+		testWalletID, testCategoryID, "EXPENSE", 42, "THB", "2026-07-12",
+	)
+
+	prepared, err := prepareRecord(EntityTransaction, testTransactionID, marshalTestRecord(t, record))
+	require.NoError(t, err)
+
+	var normalized TransactionRecord
+	require.NoError(t, json.Unmarshal(prepared, &normalized))
+	assert.Equal(t, -42.0, normalized.Amount)
+}
+
 func TestPrepareRecordTransactionDateMustRoundTripAfterUTCNormalization(t *testing.T) {
 	tests := []struct {
 		name        string

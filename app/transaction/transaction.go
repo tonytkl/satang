@@ -1,6 +1,7 @@
 package transaction
 
 import (
+	"math"
 	"time"
 
 	"github.com/tonytkl/satang/utils"
@@ -68,7 +69,7 @@ func NewTransaction(walletID string, walletName string, categoryID string, categ
 		WalletID:         walletID,
 		WalletName:       walletName,
 		Type:             txType,
-		Amount:           amount,
+		Amount:           NormalizeAmount(txType, amount),
 		Currency:         currency,
 		CategoryID:       categoryID,
 		CategoryName:     categoryName,
@@ -78,6 +79,17 @@ func NewTransaction(walletID string, walletName string, categoryID string, categ
 		OwnerID:          ownerID,
 		CreatedAt:        now,
 		UpdatedAt:        now,
+	}
+}
+
+func NormalizeAmount(transactionType TransactionType, amount float64) float64 {
+	switch transactionType {
+	case TransactionTypeExpense:
+		return -math.Abs(amount)
+	case TransactionTypeIncome:
+		return math.Abs(amount)
+	default:
+		return amount
 	}
 }
 

@@ -88,7 +88,7 @@ func TestHandle_ValidPayload(t *testing.T) {
 	assert.Equal(t, payload.WalletID, created.WalletID)
 	assert.Equal(t, payload.CategoryID, created.CategoryID)
 	assert.Equal(t, transaction.TransactionTypeExpense, created.Type)
-	assert.Equal(t, payload.Amount, created.Amount)
+	assert.Equal(t, -payload.Amount, created.Amount)
 }
 
 func TestHandle_ReturnsCreatedTransaction(t *testing.T) {

@@ -76,7 +76,7 @@ func TestPrepareCreateTransactionSuccess(t *testing.T) {
 	tx, ok := op.Item.(*Transaction)
 	require.True(t, ok, "item type = %T, want *Transaction", op.Item)
 	assert.Equal(t, *tx, created)
-	assert.Equal(t, 100.0, tx.Amount)
+	assert.Equal(t, -100.0, tx.Amount)
 	assert.Equal(t, "USD", tx.Currency)
 	assert.Equal(t, "wallet-1", tx.WalletID)
 	assert.Equal(t, "My Wallet", tx.WalletName)
@@ -346,12 +346,15 @@ func TestPrepareEditTransactionNormalizesType(t *testing.T) {
 			assert.Equal(t, "user-1", ownerID)
 			assert.Equal(t, "tx-1", transactionID)
 			assert.Equal(t, TransactionTypeIncome, changedFields["Type"])
+			assert.Equal(t, 100.0, changedFields["Amount"])
 			return wantOp, nil
 		},
 	}
 
 	service := NewService(mock)
-	op, err := service.PrepareEditTransaction("user-1", "tx-1", map[string]any{"Type": "income"})
+	op, err := service.PrepareEditTransaction("user-1", "tx-1", map[string]any{
+		"Type": "income", "Amount": -100.0,
+	})
 	require.NoError(t, err)
 	assert.Equal(t, wantOp, op)
 
